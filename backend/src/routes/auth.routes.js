@@ -1,10 +1,8 @@
 'use strict';
-// Teacher authentication routes (design: AuthRoutes).
-// Phase 3: handlers moved verbatim from the former server.js (golden-master verified).
-const jwt = require('jsonwebtoken');
+// Teacher authentication routes (design: AuthRoutes). HTTP mapping only; logic in AuthService.
+// Status codes and messages unchanged from the former server.js (golden-master verified).
 
-function registerAuthRoutes(app, { pool, jwtSecret: JWT_SECRET, requireAuth }) {
-
+function registerAuthRoutes(app, { authService, requireAuth }) {
   /**
    * POST /api/login
    * Authenticate teacher and return JWT
@@ -14,30 +12,13 @@ function registerAuthRoutes(app, { pool, jwtSecret: JWT_SECRET, requireAuth }) {
     if (!login_id || !password) return res.status(400).json({ error: 'login_id and password required' });
 
     try {
-      const result = await pool.query(
-        'SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1',
-        [login_id]
-      );
-
-      if (result.rowCount === 0) {
+      const result = await authService.loginTeacher(login_id, password);
+      if (!result.ok) {
         return res.status(401).json({
           error: 'Invalid credentials'
         });
       }
-
-      const teacher = result.rows[0];
-
-      if (teacher.password !== password) {
-        return res.status(401).json({
-          error: 'Invalid credentials'
-        });
-      }
-      const token = jwt.sign(
-        { teacher_id: teacher.teacher_id, login_id: teacher.login_id, name: teacher.name },
-        JWT_SECRET,
-        { expiresIn: '12h' }
-      );
-      res.json({ token, teacher: { login_id: teacher.login_id, name: teacher.name } });
+      res.json({ token: result.token, teacher: result.teacher });
     } catch (error) {
       res.status(500).json({ error: 'Database error' });
     }

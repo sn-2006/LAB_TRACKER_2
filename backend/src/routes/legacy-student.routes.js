@@ -1,11 +1,10 @@
 'use strict';
 // Legacy student endpoints used by scripts/start_lab.sh (design: LegacyStudentRoutes, «deprecated»).
-// Still enabled in Phase 3; disabled by default in Phase 4 (C4), removed at stage R3.
-// Phase 3: handlers moved verbatim from the former server.js (golden-master verified).
-const fs = require('fs');
-const path = require('path');
+// Still enabled in Phase 3; disabled by default in Phase 4 (C4) and removed at retirement stage R3.
+// KNOWN DEFECTS: unauthenticated (S4/TD-05), path traversal via session_id (S3/TD-03),
+// internal error messages returned to clients (S7). All addressed in Phase 4.
 
-function registerLegacyStudentRoutes(app, { pool, sessionsDir }) {
+function registerLegacyStudentRoutes(app, { legacyStudentService }) {
   /**
    * POST /api/start-session
    * Find student, check active lab, and start student session
@@ -15,38 +14,17 @@ function registerLegacyStudentRoutes(app, { pool, sessionsDir }) {
     if (!login_id) return res.status(400).json({ error: 'login_id required' });
 
     try {
-      // 1. Find student
-      const studentRes = await pool.query("SELECT usn FROM students WHERE login_id = $1", [login_id]);
-      if (studentRes.rowCount === 0) {
+      const result = await legacyStudentService.startSession(login_id);
+      if (result.outcome === 'NOT_REGISTERED') {
         return res.status(404).json({ error: `User not registered! (${login_id})` });
       }
-      const usn = studentRes.rows[0].usn;
-
-      // 2. Check if lab session is active
-      const labActiveRes = await pool.query("SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE");
-      if (parseInt(labActiveRes.rows[0].count) === 0) {
+      if (result.outcome === 'NO_ACTIVE_LAB') {
         return res.status(403).json({ error: 'Lab session not active' });
       }
-
-      // 3. Prevent duplicate sessions
-      const activeSessRes = await pool.query("SELECT student_lab_id FROM student_lab_sessions WHERE usn = $1 AND logout_time IS NULL", [usn]);
-      if (activeSessRes.rowCount > 0) {
+      if (result.outcome === 'ALREADY_ACTIVE') {
         return res.status(409).json({ error: 'Session already active' });
       }
-
-      // 4. Session Creation
-      const insertRes = await pool.query(`
-        INSERT INTO student_lab_sessions (usn, lab_id, login_time)
-        VALUES ($1, 1, NOW())
-        RETURNING student_lab_id;
-      `, [usn]);
-      const session_id = insertRes.rows[0].student_lab_id;
-
-      // 5. Update log path
-      const logPath = path.join(sessionsDir, `${session_id}.log`);
-      await pool.query("UPDATE student_lab_sessions SET session_log_file_path = $1 WHERE student_lab_id = $2", [logPath, session_id]);
-
-      res.json({ session_id });
+      res.json({ session_id: result.sessionId });
     } catch (error) {
       res.status(500).json({ error: 'Database error', details: error.message });
     }
@@ -61,7 +39,7 @@ function registerLegacyStudentRoutes(app, { pool, sessionsDir }) {
     if (!session_id) return res.status(400).json({ error: 'session_id required' });
 
     try {
-      await pool.query("UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1", [session_id]);
+      await legacyStudentService.endSession(session_id);
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: 'Database error' });
@@ -77,8 +55,7 @@ function registerLegacyStudentRoutes(app, { pool, sessionsDir }) {
     if (!session_id || !command) return res.status(400).json({ error: 'session_id and command required' });
 
     try {
-      const commandLogPath = path.join(sessionsDir, `${session_id}_commands.log`);
-      fs.appendFileSync(commandLogPath, command + '\n');
+      legacyStudentService.logCommand(session_id, command);
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: 'File write error', details: error.message });
@@ -94,8 +71,7 @@ function registerLegacyStudentRoutes(app, { pool, sessionsDir }) {
     if (!session_id || !content) return res.status(400).json({ error: 'session_id and content required' });
 
     try {
-      const logFilePath = path.join(sessionsDir, `${session_id}.log`);
-      fs.appendFileSync(logFilePath, content + '\n');
+      legacyStudentService.logFileEvent(session_id, content);
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: 'File write error', details: error.message });

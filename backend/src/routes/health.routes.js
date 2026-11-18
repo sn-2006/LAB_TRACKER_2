@@ -1,13 +1,13 @@
 'use strict';
-// Health check route.
-// Phase 3: handlers moved verbatim from the former server.js (golden-master verified).
+// Health check route. Calls HealthRepository directly (documented exception: no business logic).
+// KNOWN DEFECT (S7): internal error message returned to the client; Phase 4.
 
-function registerHealthRoutes(app, { pool }) {
+function registerHealthRoutes(app, { healthRepo }) {
   // Helper to check DB connection
   app.get('/api/health', async (req, res) => {
     try {
-      const time = await pool.query('SELECT NOW()');
-      res.json({ status: 'ok', db_time: time.rows[0].now });
+      const dbTime = await healthRepo.now();
+      res.json({ status: 'ok', db_time: dbTime });
     } catch (error) {
       res.status(500).json({ status: 'error', message: error.message });
     }

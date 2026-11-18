@@ -1,9 +1,8 @@
 'use strict';
-// Teacher authentication middleware (design: AuthMiddleware.requireRole, Phase 6 adds roles).
-// Phase 3: moved verbatim from server.js; behaviour unchanged.
-const jwt = require('jsonwebtoken');
+// Teacher authentication middleware (design: AuthMiddleware; role checks are added in Phase 6).
+// Phase 3: behaviour unchanged from the former server.js; verification delegated to TokenService.
 
-function createRequireAuth(jwtSecret) {
+function createRequireAuth(tokenService) {
   // Middleware to protect routes
   return (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -12,7 +11,7 @@ function createRequireAuth(jwtSecret) {
     }
     const token = authHeader.split(' ')[1];
     try {
-      const payload = jwt.verify(token, jwtSecret);
+      const payload = tokenService.verify(token);
       req.user = payload;
       next();
     } catch (error) {
