@@ -1,0 +1,79 @@
+@startuml uc-use-case
+' Use-case diagram — LAB_TRACKER2 (proposed design, SRS 04-use-cases.md)
+' IDs match docs/requirements/04-use-cases.md
+left to right direction
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor<<existing>> #EAF4EA
+  BackgroundColor<<new>> #EAF0FB
+}
+
+actor Teacher
+actor Student
+actor Administrator
+actor "System Clock" as Clock <<time>>
+
+rectangle "LAB_TRACKER2" {
+  usecase "UC-01 Log In" as UC01 <<existing>>
+  usecase "UC-02 Log Out" as UC02 <<existing>>
+  usecase "UC-03 Start Lab Now" as UC03 <<existing>>
+  usecase "UC-04 Schedule Lab" as UC04 <<existing>>
+  usecase "UC-05 Cancel Scheduled Lab" as UC05 <<existing>>
+  usecase "UC-06 End Lab Early" as UC06 <<existing>>
+  usecase "UC-07 Monitor Active Students" as UC07 <<existing>>
+  usecase "UC-08 View Student Activity" as UC08 <<existing>>
+  usecase "UC-09 View Attendance" as UC09 <<existing>>
+  usecase "UC-10 Browse Lab History" as UC10 <<new>>
+  usecase "UC-11 Search Students &\nView Student History" as UC11 <<new>>
+
+  usecase "UC-12 Join Lab" as UC12 <<existing>>
+  usecase "Authenticate Student" as UCAUTH <<new>>
+  usecase "UC-13 Work in Monitored Shell" as UC13 <<existing>>
+  usecase "UC-14 Capture Workspace\nFile Changes" as UC14 <<existing>>
+  usecase "UC-15 Deliver Monitoring Events" as UC15 <<new>>
+  usecase "UC-16 Reconnect to Lab" as UC16 <<new>>
+  usecase "UC-17 Leave Lab" as UC17 <<existing>>
+
+  usecase "UC-18 Expire Connections\nand Labs" as UC18 <<new>>
+  usecase "UC-19 Finalise Attendance" as UC19 <<new>>
+
+  usecase "UC-20 Provision Credentials" as UC20 <<new>>
+  usecase "UC-21 Prepare and\nConfigure System" as UC21 <<new>>
+}
+
+Teacher --> UC01
+Teacher --> UC02
+Teacher --> UC03
+Teacher --> UC04
+Teacher --> UC05
+Teacher --> UC06
+Teacher --> UC07
+Teacher --> UC09
+Teacher --> UC10
+Teacher --> UC11
+
+Student --> UC12
+Student --> UC13
+Student --> UC14
+Student --> UC16
+Student --> UC17
+
+Clock --> UC18
+
+Administrator --> UC20
+Administrator --> UC21
+
+UC12 ..> UCAUTH : <<include>>
+UC13 ..> UC15 : <<include>>
+UC14 ..> UC15 : <<include>>
+UC06 ..> UC19 : <<include>>
+UC18 ..> UC19 : <<include>>
+UC16 ..> UC12 : <<extend>>\n[participation exists]
+UC08 ..> UC07 : <<extend>>\n[teacher selects student]
+UC05 ..> UC04 : <<extend>>
+
+note right of UC13
+  Captures only command lines entered in the
+  agent-launched shell (SRS CON-08, FR-CM-08)
+end note
+@enduml

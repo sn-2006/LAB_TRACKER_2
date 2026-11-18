@@ -1,0 +1,38 @@
+@startuml seq-05-file-detection
+' Sequence 5 — Workspace file change detection (UC-14; FR-FM-01..09, CP-05/06/08)
+autonumber
+actor Student
+participant "editor / shell" as Editor
+participant "fs.watch\n(Node built-in)" as Watch
+participant ":FileSystemMonitor" as FSM
+participant ":FileStateStore" as Store
+participant ":EventFactory" as EF
+participant ":EventQueue" as Q
+
+Student -> Editor : save src/main.c
+Editor -> Watch : filesystem notification (may be missed)
+Watch -> FSM : change hint
+FSM -> FSM : debounce 500 ms
+note over FSM : a timer also calls scanNow()\nevery FILE_SCAN_INTERVAL_SECONDS (source of truth)
+FSM -> FSM : scanNow(): walk workspace, stat files\n(exclude .git, node_modules, agent data dir)
+FSM -> Store : snapshot()
+Store --> FSM : previous map(path -> size, mtime, sha256)
+FSM -> FSM : re-hash only files whose size/mtime changed
+FSM -> FSM : diff(current, previous)
+loop each FileChange (CREATED / MODIFIED / DELETED)
+  alt text file and size <= FILE_CONTENT_MAX_BYTES
+    FSM -> EF : createFileEvent(change with full content)
+  else larger text / binary
+    FSM -> EF : createFileEvent(change, truncated or metadata only)
+  end
+  EF --> FSM : envelope
+  FSM -> Q : enqueue([envelope])
+  FSM -> Store : set(path, entry) / remove(path)
+end
+FSM -> Store : save()
+note over Q : delivery continues as in seq-02
+alt scan fails / limit exceeded
+  FSM -> EF : createAgentEvent(MONITOR_GAP, reason)
+  FSM -> Q : enqueue([gap])
+end
+@enduml

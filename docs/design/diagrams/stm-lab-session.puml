@@ -1,0 +1,40 @@
+@startuml stm-lab-session
+' State chart — LabSession (lab occurrence). Required faculty state chart.
+' Time-driven: SCHEDULED->ACTIVE and ACTIVE->ENDED happen when the clock passes start/end (FR-LM-04).
+' LabSession.getState(now) returns SCHEDULED | ACTIVE | ENDED | CANCELLED; sub-states are derived.
+
+state SCHEDULED
+SCHEDULED : entry / dashboard shows countdown (FR-LM-05)
+SCHEDULED : do / reject student joins (FR-SA-05)
+
+state ACTIVE {
+  state RUNNING
+  state ENDING
+  [*] --> RUNNING
+  RUNNING --> ENDING : [now >= endTime - LAB_ENDING_WARNING_SECONDS]
+  RUNNING : do / accept joins, heartbeats, events
+  ENDING : entry / heartbeats report "ending" (FR-PC-10)
+}
+ACTIVE : exit / close all open connections of this session
+
+state ENDED {
+  state AWAITING_FINALISATION
+  state FINALISED
+  [*] --> AWAITING_FINALISATION
+  AWAITING_FINALISATION --> FINALISED : AttendanceService.finalise /\nmarkAttendanceFinalized(now)
+  AWAITING_FINALISATION : do / reject events after tolerance (FR-ED-06)
+  FINALISED : entry / attendance records frozen (FR-AT-05)
+}
+
+state CANCELLED
+CANCELLED : entry / cancelledAt := now; start/end unchanged (FR-LM-07)
+
+[*] --> SCHEDULED : schedule(startAt > now)
+[*] --> ACTIVE : startNow() / startTime := now
+SCHEDULED --> ACTIVE : [now >= startTime]
+SCHEDULED --> CANCELLED : cancel(now) [teacher]
+ACTIVE --> ENDED : [now >= endTime] / ExpiryService (LAB_ENDED)
+ACTIVE --> ENDED : endEarly(now) [teacher] /\nendTime := now; endedAt := now (TEACHER_ENDED)
+FINALISED --> [*]
+CANCELLED --> [*]
+@enduml

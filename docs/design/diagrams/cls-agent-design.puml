@@ -1,0 +1,205 @@
+@startuml cls-agent-design
+' Student Monitoring Agent — design class diagram (plain JavaScript, Node.js >= 20, no dependencies)
+' Module mapping: docs/audit/monitoring-agent-design.md §1
+skinparam classAttributeIconSize 0
+hide empty members
+
+class MonitoringAgent <<controller>> {
+  - state : AgentState = CONFIG_CHECK
+  - config : AgentConfig
+  - session : AgentSession [0..1]
+  + run() : Promise<Integer>
+  - transition(to : AgentState) : void
+  ~ onSessionStatus(status : SessionStatus) : void
+  - shutdown(reason : StopReason) : Promise<void>
+}
+
+class AgentConfig {
+  + backendUrl : String {readOnly}
+  + workspace : String {readOnly}
+  + dataDir : String {readOnly}
+  + shellPreference : ShellType [0..1] {readOnly}
+  + {static} fromEnvAndArgs(env : Map, argv : String[]) : AgentConfig
+  + assertWorkspaceAllowed() : void
+}
+
+class Authenticator {
+  - apiClient : ApiClient
+  - io : TerminalIO
+  + authenticate(defaultLoginId : String) : Promise<AgentSession>
+  - promptHidden(label : String) : Promise<String>
+}
+
+class AgentSession {
+  + token : String {readOnly}
+  + participationId : Integer {readOnly}
+  + connectionId : Integer {readOnly}
+  + labEndTime : DateTime {readOnly}
+  + clockOffsetMs : Integer
+  + resumed : Boolean {readOnly}
+}
+
+class ApiClient {
+  - baseUrl : String
+  - token : String [0..1]
+  - timeoutMs : Integer = 10000
+  + login(credentials : Credentials, client : ClientInfo) : Promise<LoginResponse>
+  + getStatus() : Promise<SessionStatus>
+  + postEvents(batch : EventEnvelope[]) : Promise<IngestResult>
+  + logout(reason : CloseReason) : Promise<void>
+  + setToken(token : String) : void
+  - request(method : String, path : String, body : Any [0..1]) : Promise<Any>
+  - classify(error : Error, status : Integer [0..1]) : ApiError
+}
+
+class SessionMonitor <<subject>> {
+  - apiClient : ApiClient
+  - intervalSeconds : Integer = 10
+  - lastStatus : SessionStatus [0..1]
+  + start() : void
+  + stop() : void
+  + on(event : String, listener : Function) : void
+  - tick() : Promise<void>
+}
+
+class EventFactory {
+  - connectionId : Integer
+  - nextSeq : Integer
+  - clockOffsetMs : Integer
+  + createCommandEvent(record : CommandRecord, redaction : RedactionResult) : EventEnvelope
+  + createFileEvent(change : FileChange) : EventEnvelope
+  + createAgentEvent(kind : AgentEventKind, detail : String) : EventEnvelope
+  - stamp(type : String, data : Any) : EventEnvelope
+}
+
+class EventQueue {
+  - spoolPath : String
+  - ackOffset : Integer
+  + enqueue(events : EventEnvelope[]) : Promise<void>
+  + nextBatch(maxCount : Integer, maxBytes : Integer) : Promise<EventEnvelope[]>
+  + acknowledge(eventIds : String[]) : Promise<void>
+  + reject(rejections : Rejection[]) : Promise<void>
+  + pendingCount() : Integer
+  - compact() : Promise<void>
+}
+
+class DeliveryWorker {
+  - queue : EventQueue
+  - apiClient : ApiClient
+  - backoffSeconds : Integer = 1
+  + start() : void
+  + stop() : void
+  + flush(timeoutMs : Integer) : Promise<Boolean>
+  - deliverOnce() : Promise<void>
+  - nextDelay(success : Boolean) : Integer
+}
+
+class CommandMonitor {
+  - adapter : ShellAdapter
+  - redactor : Redactor
+  - factory : EventFactory
+  - queue : EventQueue
+  - spoolPath : String
+  + start() : void
+  + stop() : Promise<void>
+  - onLine(line : String) : Promise<void>
+}
+
+class Redactor {
+  - patterns : RedactionRule[]
+  + redact(commandLine : String) : RedactionResult
+}
+
+class FileSystemMonitor {
+  - workspace : String
+  - stateStore : FileStateStore
+  - factory : EventFactory
+  - queue : EventQueue
+  - scanIntervalSeconds : Integer = 5
+  + start() : Promise<void>
+  + stop() : Promise<void>
+  + scanNow() : Promise<FileChange[]>
+  - diff(current : Map, previous : Map) : FileChange[]
+}
+
+class FileStateStore {
+  - statePath : String
+  - entries : Map
+  + load() : Promise<Boolean>
+  + save() : Promise<void>
+  + get(relativePath : String) : FileStateEntry [0..1]
+  + set(relativePath : String, entry : FileStateEntry) : void
+  + remove(relativePath : String) : void
+  + snapshot() : Map
+}
+
+interface ShellAdapter <<adapter target>> {
+  + getShellType() : ShellType
+  + buildLaunchSpec(workspace : String, spoolPath : String) : LaunchSpec
+  + parseRecord(line : String) : CommandRecord [0..1]
+}
+
+class BashShellAdapter {
+  - hookScriptPath : String
+  + getShellType() : ShellType
+  + buildLaunchSpec(workspace : String, spoolPath : String) : LaunchSpec
+  + parseRecord(line : String) : CommandRecord [0..1]
+}
+
+class PowerShellAdapter {
+  - hookScriptPath : String
+  - executable : String
+  + getShellType() : ShellType
+  + buildLaunchSpec(workspace : String, spoolPath : String) : LaunchSpec
+  + parseRecord(line : String) : CommandRecord [0..1]
+}
+
+class ShellAdapterFactory <<factory method>> {
+  + createFor(platform : PlatformInfo, preference : ShellType [0..1]) : ShellAdapter
+}
+
+class ShellProcess {
+  - child : ChildProcess [0..1]
+  + spawn(spec : LaunchSpec) : void
+  + onExit(listener : Function) : void
+  + terminateTree(graceMs : Integer) : Promise<void>
+}
+
+enum AgentState {
+  CONFIG_CHECK
+  AUTHENTICATING
+  MONITORING
+  OFFLINE
+  ENDING
+  STOPPING
+  EXITED
+}
+
+MonitoringAgent *-- "1" AgentConfig
+MonitoringAgent *-- "1" Authenticator
+MonitoringAgent *-- "1" SessionMonitor
+MonitoringAgent *-- "1" EventQueue
+MonitoringAgent *-- "1" DeliveryWorker
+MonitoringAgent *-- "1" CommandMonitor
+MonitoringAgent *-- "1" FileSystemMonitor
+MonitoringAgent *-- "1" ShellProcess
+MonitoringAgent o-- "0..1" AgentSession
+MonitoringAgent ..> ShellAdapterFactory : <<uses>>
+MonitoringAgent ..> SessionMonitor : <<observes>>
+
+Authenticator --> ApiClient
+SessionMonitor --> ApiClient
+DeliveryWorker --> ApiClient
+DeliveryWorker --> EventQueue
+CommandMonitor --> ShellAdapter
+CommandMonitor --> Redactor
+CommandMonitor --> EventFactory
+CommandMonitor --> EventQueue
+FileSystemMonitor *-- FileStateStore
+FileSystemMonitor --> EventFactory
+FileSystemMonitor --> EventQueue
+ShellAdapterFactory ..> ShellAdapter : <<creates>>
+BashShellAdapter ..|> ShellAdapter
+PowerShellAdapter ..|> ShellAdapter
+ShellProcess ..> ShellAdapter : spec from
+@enduml

@@ -1,0 +1,58 @@
+@startuml pat-adapter-before
+' Structural — Adapter. BEFORE (existing): hook talks HTTP itself; format knowledge spread over 3 places
+skinparam classAttributeIconSize 0
+hide empty members
+class ".bash_init (generated)  <<existing>>" as Init {
+  + _lab_log_cmd() : void
+  DEBUG trap -> curl -> python3
+}
+class "server.js /api/log-command  <<existing>>" as LogCmd {
+  + appendFileSync(<id>_commands.log, command)
+}
+class "App.jsx terminal view  <<existing>>" as View {
+  + render raw text
+}
+Init --> LogCmd : HTTP per simple command\n(quoting bug, no time/cwd/exit)
+LogCmd ..> View : flat file read every 5 s
+@enduml
+
+@startuml pat-adapter-after
+' AFTER: each shell keeps its native hook format (adaptee); adapters translate to CommandRecord (target)
+skinparam classAttributeIconSize 0
+hide empty members
+class CommandMonitor <<client>> {
+  - adapter : ShellAdapter
+  - onLine(line : String) : Promise<void>
+}
+interface ShellAdapter <<target>> {
+  + parseRecord(line : String) : CommandRecord [0..1]
+  + buildLaunchSpec(workspace : String, spoolPath : String) : LaunchSpec
+  + getShellType() : ShellType
+}
+class BashShellAdapter <<adapter>> {
+  + parseRecord(line : String) : CommandRecord [0..1]
+}
+class PowerShellAdapter <<adapter>> {
+  + parseRecord(line : String) : CommandRecord [0..1]
+}
+class "bash-hook.sh  <<adaptee>>" as BH {
+  record = epochMs TAB exit TAB histId\nTAB base64(cwd) TAB base64(cmd)
+}
+class "powershell-hook.ps1  <<adaptee>>" as PH {
+  record = {"t":ISO,"ok":bool,"ec":int,\n"id":int,"cwd":"..","cmd":".."}
+}
+class CommandRecord {
+  + text : String
+  + occurredAt : DateTime
+  + cwd : String
+  + exitCode : Integer [0..1]
+  + historyId : Integer
+  + shell : ShellType
+}
+CommandMonitor --> ShellAdapter
+BashShellAdapter ..|> ShellAdapter
+PowerShellAdapter ..|> ShellAdapter
+BashShellAdapter ..> BH : decodes
+PowerShellAdapter ..> PH : decodes
+ShellAdapter ..> CommandRecord : produces
+@enduml

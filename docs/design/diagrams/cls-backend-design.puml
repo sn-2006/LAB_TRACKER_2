@@ -1,0 +1,230 @@
+@startuml cls-backend-design
+' Backend design class diagram — layered (Presentation -> Service -> Domain/Repository -> Infrastructure)
+' Full UML operation notation; visibility: + public, - private, # protected
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "presentation (routes + middleware)" {
+  class AuthRoutes {
+    - authService : AuthService
+    + register(router : Router) : void
+    - postLogin(req : Request, res : Response) : Promise<void>
+    - getMe(req : Request, res : Response) : void
+  }
+  class LabRoutes {
+    - labSessionService : LabSessionService
+    - attendanceService : AttendanceService
+    + register(router : Router) : void
+  }
+  class AgentRoutes {
+    - participationService : ParticipationService
+    - ingestionService : EventIngestionService
+    + register(router : Router) : void
+  }
+  class MonitoringRoutes {
+    - monitoringQueryService : MonitoringQueryService
+    + register(router : Router) : void
+  }
+  class HistoryRoutes {
+    - historyService : HistoryService
+    + register(router : Router) : void
+  }
+  class LegacyStudentRoutes <<deprecated>> {
+    - enabled : Boolean = false
+    + register(router : Router) : void
+  }
+  class AuthMiddleware {
+    - tokenService : TokenService
+    + requireRole(role : Role) : RequestHandler
+  }
+  class ErrorHandler {
+    + handle(err : Error, req : Request, res : Response, next : NextFunction) : void
+  }
+}
+
+package "service (application logic)" {
+  class AuthService {
+    - teacherRepo : TeacherRepository
+    - studentRepo : StudentRepository
+    - tokenService : TokenService
+    + loginTeacher(loginId : String, password : String) : Promise<TeacherLoginResult>
+    + authenticateStudent(loginId : String, password : String) : Promise<Student>
+  }
+  class TokenService {
+    - secret : String
+    - teacherTtlSeconds : Integer
+    + issueTeacherToken(teacher : Teacher) : String
+    + issueStudentToken(student : Student, connection : Connection, session : LabSession, graceSeconds : Integer) : String
+    + verify(token : String) : TokenClaims
+  }
+  class LabSessionService {
+    - labSessionRepo : LabSessionRepository
+    - participationRepo : ParticipationRepository
+    - attendanceService : AttendanceService
+    - clock : Clock
+    + startNow(teacherId : Integer, durationMinutes : Integer) : Promise<LabSession>
+    + schedule(teacherId : Integer, startAt : DateTime, durationMinutes : Integer) : Promise<LabSession>
+    + cancel(labSessionId : Integer, teacherId : Integer) : Promise<LabSession>
+    + endEarly(labSessionId : Integer, teacherId : Integer) : Promise<LabSession>
+    + getCurrent() : Promise<LabSession [0..1]>
+    + getNext() : Promise<LabSession [0..1]>
+    - assertNoOverlap(candidate : LabSession) : Promise<void>
+  }
+  class ParticipationService {
+    - authService : AuthService
+    - labSessionRepo : LabSessionRepository
+    - participationRepo : ParticipationRepository
+    - tokenService : TokenService
+    - config : Config
+    - clock : Clock
+    + joinLab(loginId : String, password : String, client : ClientInfo) : Promise<JoinResult>
+    + heartbeat(claims : TokenClaims) : Promise<SessionStatus>
+    + leave(claims : TokenClaims, reason : CloseReason) : Promise<void>
+  }
+  class EventIngestionService {
+    - eventRepo : EventRepository
+    - participationRepo : ParticipationRepository
+    - eventMapper : MonitoringEventMapper
+    - config : Config
+    + ingest(claims : TokenClaims, batch : EventEnvelope[]) : Promise<IngestResult>
+  }
+  class ExpiryService {
+    - participationRepo : ParticipationRepository
+    - labSessionRepo : LabSessionRepository
+    - attendanceService : AttendanceService
+    - config : Config
+    - clock : Clock
+    - timer : Timer [0..1]
+    + start(intervalSeconds : Integer) : void
+    + stop() : void
+    + runOnce() : Promise<ExpiryReport>
+  }
+  class AttendanceService {
+    - policy : AttendancePolicy
+    - participationRepo : ParticipationRepository
+    - studentRepo : StudentRepository
+    - attendanceRepo : AttendanceRepository
+    + computeProvisional(labSessionId : Integer) : Promise<AttendanceRecord[]>
+    + finalise(labSessionId : Integer) : Promise<AttendanceRecord[]>
+    + getAttendance(labSessionId : Integer) : Promise<AttendanceRecord[]>
+  }
+  class MonitoringQueryService {
+    - participationRepo : ParticipationRepository
+    - eventRepo : EventRepository
+    + listActiveParticipants() : Promise<ParticipantSummary[]>
+    + getTimeline(participationId : Integer, afterCursor : String [0..1], limit : Integer) : Promise<TimelinePage>
+  }
+  class HistoryService {
+    - labSessionRepo : LabSessionRepository
+    - studentRepo : StudentRepository
+    - attendanceRepo : AttendanceRepository
+    + listPastSessions(page : PageRequest) : Promise<LabSessionSummary[]>
+    + getSessionDetail(labSessionId : Integer) : Promise<LabSessionDetail>
+    + searchStudents(query : String) : Promise<Student[]>
+    + getStudentHistory(usn : String) : Promise<StudentHistoryEntry[]>
+  }
+  class MonitoringEventMapper <<factory>> {
+    + fromEnvelope(envelope : EventEnvelope, claims : TokenClaims, receivedAt : DateTime) : MonitoringEvent
+  }
+}
+
+package "repository (data access)" {
+  class TeacherRepository {
+    + findByLoginId(loginId : String) : Promise<Teacher [0..1]>
+    + updatePasswordHash(teacherId : Integer, hash : String) : Promise<void>
+  }
+  class StudentRepository {
+    + findByLoginId(loginId : String) : Promise<Student [0..1]>
+    + findRoster() : Promise<Student[]>
+    + search(query : String) : Promise<Student[]>
+  }
+  class LabSessionRepository {
+    + insert(session : LabSession) : Promise<LabSession>
+    + update(session : LabSession) : Promise<void>
+    + findActiveAt(now : DateTime) : Promise<LabSession [0..1]>
+    + findNextAfter(now : DateTime) : Promise<LabSession [0..1]>
+    + findOverlapping(window : TimeInterval) : Promise<LabSession[]>
+    + findEndedNotFinalized(now : DateTime) : Promise<LabSession[]>
+  }
+  class ParticipationRepository {
+    + findOrCreate(labSessionId : Integer, usn : String, now : DateTime, tx : Transaction) : Promise<Participation>
+    + insertConnection(participationId : Integer, client : ClientInfo, now : DateTime, tx : Transaction) : Promise<Connection>
+    + closeOpenConnectionsOf(usn : String, reason : CloseReason, at : DateTime, tx : Transaction) : Promise<Integer>
+    + touchConnection(connectionId : Integer, now : DateTime) : Promise<Connection>
+    + closeStaleBefore(cutoff : DateTime) : Promise<Integer>
+    + closeAllForSession(labSessionId : Integer, reason : CloseReason, at : DateTime) : Promise<Integer>
+    + findBySession(labSessionId : Integer) : Promise<Participation[]>
+  }
+  class EventRepository {
+    + insertIgnoringDuplicates(events : MonitoringEvent[]) : Promise<InsertOutcome>
+    + findTimeline(participationId : Integer, afterCursor : String [0..1], limit : Integer) : Promise<MonitoringEvent[]>
+  }
+  class AttendanceRepository {
+    + replaceForSession(labSessionId : Integer, records : AttendanceRecord[], tx : Transaction) : Promise<void>
+    + findBySession(labSessionId : Integer) : Promise<AttendanceRecord[]>
+  }
+}
+
+package "infrastructure" {
+  class Database <<singleton module>> {
+    - pool : Pool
+    + query(sql : String, params : Any[]) : Promise<QueryResult>
+    + transaction(work : Function) : Promise<Any>
+  }
+  class Config <<singleton module>> {
+    + {static} load(env : Map) : Config
+    + get(key : String) : Any
+    - validate() : void
+  }
+  interface Clock {
+    + now() : DateTime
+  }
+}
+
+interface AttendancePolicy <<strategy>> {
+  + classify(input : AttendanceInput) : AttendanceStatus
+  + getPolicyId() : String
+}
+
+AuthRoutes --> AuthService
+LabRoutes --> LabSessionService
+LabRoutes --> AttendanceService
+AgentRoutes --> ParticipationService
+AgentRoutes --> EventIngestionService
+MonitoringRoutes --> MonitoringQueryService
+HistoryRoutes --> HistoryService
+AuthMiddleware --> TokenService
+
+AuthService --> TeacherRepository
+AuthService --> StudentRepository
+AuthService --> TokenService
+ParticipationService --> AuthService
+ParticipationService --> LabSessionRepository
+ParticipationService --> ParticipationRepository
+ParticipationService --> TokenService
+LabSessionService --> LabSessionRepository
+LabSessionService --> ParticipationRepository
+LabSessionService --> AttendanceService
+EventIngestionService --> EventRepository
+EventIngestionService --> ParticipationRepository
+EventIngestionService --> MonitoringEventMapper
+ExpiryService --> ParticipationRepository
+ExpiryService --> LabSessionRepository
+ExpiryService --> AttendanceService
+AttendanceService --> AttendancePolicy
+AttendanceService --> ParticipationRepository
+AttendanceService --> StudentRepository
+AttendanceService --> AttendanceRepository
+MonitoringQueryService --> ParticipationRepository
+MonitoringQueryService --> EventRepository
+HistoryService --> LabSessionRepository
+HistoryService --> StudentRepository
+HistoryService --> AttendanceRepository
+
+TeacherRepository ..> Database
+StudentRepository ..> Database
+LabSessionRepository ..> Database
+ParticipationRepository ..> Database
+EventRepository ..> Database
+AttendanceRepository ..> Database
+@enduml

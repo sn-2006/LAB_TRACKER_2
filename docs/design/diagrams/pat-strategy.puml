@@ -1,0 +1,57 @@
+@startuml pat-strategy-before
+' Behavioural — Strategy. BEFORE (existing): rule hard-coded in SQL inside the route handler
+skinparam classAttributeIconSize 0
+hide empty members
+class "server.js GET /api/attendance  <<existing>>" as Att {
+  + handler(req, res) : void
+}
+note right of Att
+  server.js:308-323
+  "present" = session overlaps end of LATEST lab row
+  (login_time <= end_time AND logout >= end_time OR NULL).
+  No absent / late / partial; rule cannot change without
+  editing SQL in the route.
+end note
+@enduml
+
+@startuml pat-strategy-after
+' AFTER: AttendanceService delegates classification to an injected AttendancePolicy
+skinparam classAttributeIconSize 0
+hide empty members
+class AttendanceService <<context>> {
+  - policy : AttendancePolicy
+  + computeProvisional(labSessionId : Integer) : Promise<AttendanceRecord[]>
+  + finalise(labSessionId : Integer) : Promise<AttendanceRecord[]>
+}
+interface AttendancePolicy <<strategy>> {
+  + classify(input : AttendanceInput) : AttendanceStatus
+  + getPolicyId() : String
+}
+class ThresholdAttendancePolicy <<concrete strategy>> {
+  - presentPercent : Integer = 75
+  - lateMinutes : Integer = 10
+  - countStale : Boolean = false
+  + classify(input : AttendanceInput) : AttendanceStatus
+  + getPolicyId() : String
+}
+class PresentAtEndPolicy <<concrete strategy>> {
+  + classify(input : AttendanceInput) : AttendanceStatus
+  + getPolicyId() : String
+}
+note bottom of PresentAtEndPolicy
+  Reproduces the EXISTING rule (present if connected at
+  session end) — used for comparison/back-compatibility
+  while thresholds are pending (OD-01).
+end note
+class AttendanceInput {
+  + sessionWindow : TimeInterval
+  + connectedSeconds : Integer
+  + firstJoinedAt : DateTime [0..1]
+  + connectedAtEnd : Boolean
+  + hasParticipation : Boolean
+}
+AttendanceService o--> "1" AttendancePolicy
+ThresholdAttendancePolicy ..|> AttendancePolicy
+PresentAtEndPolicy ..|> AttendancePolicy
+AttendancePolicy ..> AttendanceInput
+@enduml

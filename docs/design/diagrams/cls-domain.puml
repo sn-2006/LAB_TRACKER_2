@@ -1,0 +1,208 @@
+@startuml cls-domain
+' Domain (analysis) class diagram — final classes (docs/design/03-oo-analysis.md §3.6)
+' Persistence mapping: docs/design/06-data-design.md
+hide empty members
+skinparam classAttributeIconSize 0
+
+abstract class User {
+  # loginId : String
+  # name : String
+  - passwordHash : String
+  + {abstract} getId() : String
+  + {abstract} getRole() : Role
+  + verifyPassword(plain : String) : Boolean
+  + toClaims() : TokenClaims
+}
+
+class Teacher {
+  - teacherId : Integer
+  - teacherCode : String
+  - email : String [0..1]
+  + getId() : String
+  + getRole() : Role
+}
+
+class Student {
+  - usn : String
+  - collegeEmail : String [0..1]
+  - active : Boolean = true
+  + getId() : String
+  + getRole() : Role
+  + isActive() : Boolean
+}
+
+class Lab {
+  - labId : Integer
+  - labName : String
+}
+
+class LabSession {
+  - labSessionId : Integer
+  - startTime : DateTime
+  - endTime : DateTime
+  - cancelledAt : DateTime [0..1]
+  - endedAt : DateTime [0..1]
+  - attendanceFinalizedAt : DateTime [0..1]
+  + getState(now : DateTime) : LabSessionState
+  + isActiveAt(now : DateTime) : Boolean
+  + isEndingAt(now : DateTime, warningSeconds : Integer) : Boolean
+  + overlaps(other : LabSession) : Boolean
+  + endEarly(now : DateTime) : void
+  + cancel(now : DateTime) : void
+  + markAttendanceFinalized(now : DateTime) : void
+  + getWindow() : TimeInterval
+}
+
+class Participation {
+  - participationId : Integer
+  - firstJoinedAt : DateTime
+  - lastSeenAt : DateTime
+  - closedAt : DateTime [0..1]
+  + openConnection(client : ClientInfo, now : DateTime) : Connection
+  + getOpenConnection() : Connection [0..1]
+  + connectedSeconds(window : TimeInterval, countStale : Boolean, staleSeconds : Integer) : Integer
+  + close(now : DateTime) : void
+}
+
+class Connection {
+  - connectionId : Integer
+  - loginTime : DateTime
+  - logoutTime : DateTime [0..1]
+  - lastSeenAt : DateTime
+  - closeReason : CloseReason [0..1]
+  - client : ClientInfo
+  + getState(now : DateTime, staleSeconds : Integer) : ConnectionState
+  + recordHeartbeat(now : DateTime) : void
+  + close(reason : CloseReason, at : DateTime) : void
+  + isOpen() : Boolean
+  + getInterval(now : DateTime) : TimeInterval
+}
+
+abstract class MonitoringEvent {
+  - eventId : UUID
+  - seq : Integer
+  - occurredAt : DateTime
+  - receivedAt : DateTime
+  + {abstract} getType() : EventType
+  + validate(window : TimeInterval) : ValidationResult
+  # {abstract} validatePayload() : ValidationResult
+  + {abstract} toTimelineEntry() : TimelineEntry
+}
+
+class CommandEvent {
+  - command : String
+  - cwd : String
+  - exitCode : Integer [0..1]
+  - shell : ShellType
+  - historyId : Integer
+  - redacted : Boolean
+}
+
+class FileEvent {
+  - changeType : FileChangeType
+  - relativePath : String
+  - sizeBytes : Integer
+  - sha256 : String
+  - content : String [0..1]
+  - truncated : Boolean
+  - binary : Boolean
+}
+
+class AgentEvent {
+  - kind : AgentEventKind
+  - detail : String
+}
+
+class AttendanceRecord {
+  - status : AttendanceStatus
+  - connectedSeconds : Integer
+  - firstJoinedAt : DateTime [0..1]
+  - lastSeenAt : DateTime [0..1]
+  - connectionCount : Integer
+  - policyId : String
+  - computedAt : DateTime
+}
+
+interface AttendancePolicy <<strategy>> {
+  + classify(input : AttendanceInput) : AttendanceStatus
+  + getPolicyId() : String
+}
+
+class ThresholdAttendancePolicy {
+  - presentPercent : Integer = 75
+  - lateMinutes : Integer = 10
+  - countStale : Boolean = false
+}
+
+class PresentAtEndPolicy {
+}
+
+enum Role {
+  TEACHER
+  STUDENT
+}
+enum LabSessionState {
+  SCHEDULED
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+enum ConnectionState {
+  ACTIVE
+  STALE
+  CLOSED
+}
+enum CloseReason {
+  STUDENT_EXIT
+  SUPERSEDED
+  HEARTBEAT_TIMEOUT
+  LAB_ENDED
+  TEACHER_ENDED
+}
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  PARTIAL
+  ABSENT
+}
+enum FileChangeType {
+  BASELINE
+  CREATED
+  MODIFIED
+  DELETED
+}
+
+' ---- generalization
+User <|-- Teacher
+User <|-- Student
+MonitoringEvent <|-- CommandEvent
+MonitoringEvent <|-- FileEvent
+MonitoringEvent <|-- AgentEvent
+ThresholdAttendancePolicy ..|> AttendancePolicy
+PresentAtEndPolicy ..|> AttendancePolicy
+
+' ---- aggregation / composition / association (role names on ends)
+Teacher "creator 1" o-- "createdSessions 0..*" LabSession : creates >
+Lab "lab 1" -- "occurrences 0..*" LabSession
+LabSession "session 1" *-- "participations 0..*" Participation
+Student "student 1" -- "participations 0..*" Participation
+Participation "participation 1" *-- "connections 1..*" Connection
+Participation "participation 1" *-- "events 0..*" MonitoringEvent
+Connection "source 1" -- "emitted 0..*" MonitoringEvent
+LabSession "session 1" *-- "attendance 0..*" AttendanceRecord
+AttendanceRecord "0..*" --> "student 1" Student
+AttendanceRecord ..> AttendancePolicy : <<computed by>>
+
+note "Qualified association: LabSession [usn] -> Participation 0..1\n(at most one participation per student per session; DB UNIQUE)" as NQ
+NQ .. Participation
+
+note top of LabSession
+  Represents a lab OCCURRENCE (table active_lab_sessions).
+  State is derived from times + cancelledAt/endedAt (time-driven).
+end note
+
+note bottom of Connection
+  Existing table student_lab_sessions.
+  STALE is derived: open and now - lastSeenAt > staleSeconds.
+end note
+@enduml

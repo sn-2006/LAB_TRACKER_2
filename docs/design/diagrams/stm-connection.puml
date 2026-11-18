@@ -1,0 +1,22 @@
+@startuml stm-connection
+' State chart — Connection (existing table student_lab_sessions), with grace period (COR C1)
+' ACTIVE/STALE are derived from lastSeenAt; only CLOSED is persisted (logoutTime + closeReason).
+hide empty description
+
+[*] --> ACTIVE : ParticipationService.joinLab /\nloginTime := now; lastSeenAt := now
+
+ACTIVE --> ACTIVE : heartbeat / recordHeartbeat(now)
+ACTIVE --> STALE : [now - lastSeenAt > HEARTBEAT_STALE_SECONDS]
+STALE --> ACTIVE : heartbeat [within RECONNECT_GRACE_SECONDS] /\nrecordHeartbeat(now) (same connection, FR-PC-07)
+STALE --> CLOSED : [now - lastSeenAt > RECONNECT_GRACE_SECONDS] /\nclose(HEARTBEAT_TIMEOUT, lastSeenAt) (FR-PC-08)
+ACTIVE --> CLOSED : logout / close(STUDENT_EXIT, now)
+ACTIVE --> CLOSED : new login of same student / close(SUPERSEDED, now)
+STALE --> CLOSED : new login of same student / close(SUPERSEDED, now)
+ACTIVE --> CLOSED : lab ends / close(LAB_ENDED or TEACHER_ENDED, endTime)
+STALE --> CLOSED : lab ends / close(LAB_ENDED or TEACHER_ENDED, endTime)
+
+STALE : entry / dashboard shows "connection lost" (FR-TM-02)
+STALE : note: Participation is NOT affected (FR-PC-09)
+CLOSED : entry / token rejected as REVOKED (SEC-04)
+CLOSED --> [*]
+@enduml

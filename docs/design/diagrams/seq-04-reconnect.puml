@@ -1,0 +1,50 @@
+@startuml seq-04-reconnect
+' Sequence 4 — Reconnect within and after the grace period (UC-16; FR-PC-03/06/07/08/12, COR C1)
+autonumber
+participant ":MonitoringAgent" as Agent
+participant ":SessionMonitor" as SM
+participant ":DeliveryWorker" as DW
+participant ":ApiClient" as Api
+box "Teacher laptop — backend" #F4F4FA
+participant ":AgentRoutes" as Routes
+participant ":ParticipationService" as PS
+participant ":ParticipationRepository" as PR
+participant ":ExpiryService" as EXP
+end box
+
+== Wi-Fi drops ==
+SM -> Api : getStatus()
+Api --> SM : RetryableError
+SM -> Agent : onSessionStatus(offline) [Observer callback]
+Agent -> Agent : transition(OFFLINE)\n(shell keeps running; capture continues to EventQueue)
+note over PR : no heartbeat for HEARTBEAT_STALE_SECONDS\n=> Connection.getState() = STALE (derived)
+
+alt Flow A — heartbeat resumes within RECONNECT_GRACE_SECONDS
+  SM -> Api : getStatus()
+  Api -> Routes : GET /api/agent/status (same token)
+  Routes -> PS : heartbeat(claims)
+  PS -> PR : touchConnection(connectionId, now)
+  PR --> PS : Connection (open, ACTIVE again)
+  PS --> Routes : SessionStatus(active, labEnd, serverTime)
+  Routes --> Api : 200
+  Api --> SM : status
+  SM -> Agent : onSessionStatus(active)
+  Agent -> Agent : transition(MONITORING)
+  DW -> Api : postEvents(queued batches) [same eventIds => no duplicates]
+else Flow B — grace exceeded (or agent relaunched)
+  EXP -> PR : closeStaleBefore(now - grace)
+  note right of PR : logoutTime := lastSeenAt\ncloseReason := HEARTBEAT_TIMEOUT\nParticipation stays OPEN (FR-PC-09)
+  SM -> Api : getStatus()
+  Api --> SM : 401 REVOKED
+  SM -> Agent : onSessionStatus(revoked)
+  Agent -> Api : login(credentials) after student re-runs launcher\n(see seq-01; ParticipationService.joinLab)
+  Api -> Routes : POST /api/agent/login
+  Routes -> PS : joinLab(...)
+  PS -> PR : findOrCreate(sessionId, usn) [returns EXISTING participation]
+  PS -> PR : insertConnection(...) [new Connection in same Participation]
+  PS --> Routes : JoinResult(resumed = true)
+  Routes --> Api : 200
+  Agent -> Agent : FileSystemMonitor resumes from FileStateStore (no baseline storm)
+  DW -> Api : postEvents(leftover queue)
+end
+@enduml

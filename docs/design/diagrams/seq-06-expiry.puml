@@ -1,0 +1,25 @@
+@startuml seq-06-expiry
+' Sequence 6 — Server-side expiry run (UC-18 includes UC-19; FR-LM-04, FR-PC-06/08/10, FR-AT-05, NFR-REL-07)
+autonumber
+actor "System Clock" as Clock
+participant ":ExpiryService" as EXP
+participant ":ParticipationRepository" as PR
+participant ":LabSessionRepository" as LSR
+participant ":AttendanceService" as ATT
+database "PostgreSQL" as DB
+
+Clock -> EXP : timer tick (<= 30 s)
+EXP -> EXP : runOnce()
+EXP -> PR : closeStaleBefore(now - RECONNECT_GRACE_SECONDS)
+PR -> DB : UPDATE connections SET logout_time = last_seen_at,\nclose_reason = 'heartbeat_timeout' WHERE open AND last_seen_at < cutoff
+PR --> EXP : n closed
+note right of EXP : STALE needs no write: it is derived\nfrom lastSeenAt at read time
+EXP -> LSR : findEndedNotFinalized(now)
+LSR --> EXP : sessions whose endTime <= now, not cancelled,\nattendanceFinalizedAt is null
+loop each such LabSession
+  EXP -> PR : closeAllForSession(id, LAB_ENDED, endTime)
+  EXP -> ATT : finalise(id)
+  ATT --> EXP : records
+end
+EXP --> Clock : ExpiryReport(closedConnections, finalisedSessions)
+@enduml

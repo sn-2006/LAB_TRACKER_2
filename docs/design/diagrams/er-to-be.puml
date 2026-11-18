@@ -1,0 +1,149 @@
+@startuml er-to-be
+' ER diagram — TO-BE (proposed). Additive changes only in core scope.
+' Tags: [A]..[J] = change groups in docs/design/06-data-design.md (migration IDs NOT fixed yet).
+' "+" prefix = new column; unchanged legacy columns kept.
+hide circle
+skinparam linetype ortho
+
+entity "teachers" as teachers {
+  * teacher_id : SERIAL <<PK>>
+  --
+  * teacher_code : TEXT <<UNIQUE>>
+  * login_id : TEXT <<UNIQUE>>
+  password : TEXT  (legacy; dropped only in optional [J])
+  + password_hash : TEXT  [B]
+  * name : TEXT
+  email : TEXT <<UNIQUE>>
+}
+
+entity "students" as students {
+  * usn : TEXT <<PK>>
+  --
+  name : TEXT
+  login_id : TEXT <<UNIQUE>>
+  clg_email : TEXT
+  + password_hash : TEXT  [B]
+  + is_active : BOOLEAN = TRUE  [B]
+}
+
+entity "lab_sessions\n(class Lab)" as lab_sessions {
+  * lab_id : SERIAL <<PK>>
+  --
+  lab_name : TEXT
+  teacher_id : INTEGER <<FK>>
+  start_time, end_time : TIMESTAMP
+  is_active : BOOLEAN  (untouched, OD-07)
+}
+
+entity "active_lab_sessions\n(class LabSession)" as als {
+  * lab_session_id : SERIAL <<PK>>
+  --
+  lab_id : INTEGER <<FK>>
+  start_time : TIMESTAMP
+  end_time : TIMESTAMP
+  is_active : BOOLEAN  (kept for compatibility)
+  + created_by : INTEGER <<FK teachers>>  [C]
+  + cancelled_at : TIMESTAMPTZ  [C]
+  + ended_at : TIMESTAMPTZ  [C]
+  + attendance_finalized_at : TIMESTAMPTZ  [C]
+  CHECK (end_time > start_time) NOT VALID -> VALIDATE  [C]
+}
+
+entity "lab_participations\n(class Participation)  NEW [D]" as lp {
+  * participation_id : SERIAL <<PK>>
+  --
+  * lab_session_id : INTEGER <<FK active_lab_sessions>>
+  * usn : TEXT <<FK students>>
+  * first_joined_at : TIMESTAMPTZ
+  * last_seen_at : TIMESTAMPTZ
+  closed_at : TIMESTAMPTZ
+  UNIQUE (lab_session_id, usn)
+}
+
+entity "student_lab_sessions\n(class Connection)" as sls {
+  * student_lab_id : SERIAL <<PK>>
+  --
+  usn : TEXT <<FK>>
+  lab_id : INTEGER <<FK>>  (legacy)
+  login_time : TIMESTAMP
+  logout_time : TIMESTAMP
+  session_log_file_path : TEXT  (legacy flat files)
+  + participation_id : INTEGER <<FK lab_participations>>  [E]
+  + last_seen_at : TIMESTAMPTZ  [E]
+  + close_reason : TEXT  [E]
+  + client_platform, client_host, agent_version : TEXT  [E]
+  UNIQUE (usn) WHERE logout_time IS NULL  [E]
+}
+
+entity "activity_logs\n(CommandEvent, AgentEvent)" as al {
+  * activity_id : SERIAL <<PK>>
+  --
+  student_lab_id : INTEGER <<FK>>
+  command : TEXT
+  output : TEXT  (stays unused)
+  timestamp : TIMESTAMP
+  + event_id : UUID <<UNIQUE>>  [F]
+  + event_type : TEXT  ('command','agent.started','agent.stopped','monitor.gap')  [F]
+  + participation_id : INTEGER <<FK>>  [F]
+  + seq : BIGINT  [F]
+  + occurred_at, received_at : TIMESTAMPTZ  [F]
+  + cwd : TEXT, exit_code : INTEGER, shell : TEXT  [F]
+  + history_id : INTEGER, redacted : BOOLEAN, detail : TEXT  [F]
+}
+
+entity "file_snapshots\n(FileEvent)" as fs {
+  * file_id : SERIAL <<PK>>
+  --
+  student_lab_id : INTEGER <<FK>>
+  file_name : TEXT  (basename, legacy)
+  content : TEXT
+  hash : TEXT  (sha256)
+  timestamp : TIMESTAMP
+  + event_id : UUID <<UNIQUE>>  [F]
+  + event_type : TEXT CHECK IN (baseline, created, modified, deleted)  [F]
+  + participation_id : INTEGER <<FK>>  [F]
+  + relative_path : TEXT  [F]
+  + size_bytes : BIGINT, truncated : BOOLEAN, is_binary : BOOLEAN  [F]
+  + seq : BIGINT, occurred_at, received_at : TIMESTAMPTZ  [F]
+}
+
+entity "attendance_records\n(class AttendanceRecord)  NEW [G]" as ar {
+  * lab_session_id : INTEGER <<PK, FK>>
+  * usn : TEXT <<PK, FK>>
+  --
+  * status : TEXT CHECK IN (present, late, partial, absent)
+  * connected_seconds : INTEGER
+  first_joined_at, last_seen_at : TIMESTAMPTZ
+  * connection_count : INTEGER
+  * policy_id : TEXT
+  * computed_at : TIMESTAMPTZ
+}
+
+entity "time_adjustments" as ta {
+  * adjustment_id : SERIAL <<PK>>
+  --
+  (unchanged, OD-07)
+}
+
+entity "schema_migrations  NEW [A]" as sm {
+  * version : TEXT <<PK>>
+  --
+  * applied_at : TIMESTAMPTZ
+}
+
+teachers |o--o{ lab_sessions
+teachers |o--o{ als : created_by
+lab_sessions |o--o{ als
+als ||--o{ lp
+students ||--o{ lp
+lp |o--|{ sls
+students |o--o{ sls
+sls |o--o{ al
+sls |o--o{ fs
+lp |o--o{ al
+lp |o--o{ fs
+als ||--o{ ar
+students ||--o{ ar
+students |o--o{ ta
+lab_sessions |o--o{ ta
+@enduml

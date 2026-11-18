@@ -1,0 +1,96 @@
+@startuml er-as-is
+' ER diagram — AS-IS, verified against the LIVE database on 2026-11-18 (docs/implementation/schema-comparison.md).
+hide circle
+skinparam linetype ortho
+
+entity "teachers" as teachers {
+  * teacher_id : SERIAL <<PK>>
+  --
+  teacher_code : TEXT <<UNIQUE>>
+  login_id : TEXT  (no UNIQUE in live DB!)
+  password : TEXT  (plaintext!)
+  name : TEXT
+  email : TEXT  (no UNIQUE in live DB!)
+  (live DB: no NOT NULL on these columns;
+   schema.sql declares them — see
+   docs/implementation/schema-comparison.md)
+}
+
+entity "students" as students {
+  * usn : TEXT <<PK>>
+  --
+  name : TEXT
+  login_id : TEXT <<UNIQUE>>
+  clg_email : TEXT
+}
+
+entity "lab_sessions" as lab_sessions {
+  * lab_id : SERIAL <<PK>>
+  --
+  lab_name : TEXT
+  teacher_id : INTEGER <<FK>>
+  start_time : TIMESTAMP
+  end_time : TIMESTAMP
+  is_active : BOOLEAN = TRUE  (never read)
+}
+
+entity "active_lab_sessions" as als {
+  * lab_session_id : SERIAL <<PK>>
+  --
+  lab_id : INTEGER <<FK>>
+  start_time : TIMESTAMP
+  end_time : TIMESTAMP
+  is_active : BOOLEAN = TRUE
+}
+
+entity "student_lab_sessions" as sls {
+  * student_lab_id : SERIAL <<PK>>
+  --
+  usn : TEXT <<FK>>
+  lab_id : INTEGER <<FK>>  (-> definition, not occurrence)
+  login_time : TIMESTAMP
+  logout_time : TIMESTAMP
+  session_log_file_path : TEXT
+}
+
+entity "activity_logs" as al {
+  * activity_id : SERIAL <<PK>>
+  --
+  student_lab_id : INTEGER <<FK>>
+  command : TEXT
+  output : TEXT
+  timestamp : TIMESTAMP = now
+  (unused by code)
+}
+
+entity "file_snapshots" as fs {
+  * file_id : SERIAL <<PK>>
+  --
+  student_lab_id : INTEGER <<FK>>
+  file_name : TEXT
+  content : TEXT
+  hash : TEXT
+  timestamp : TIMESTAMP = now
+  (unused by code)
+}
+
+entity "time_adjustments" as ta {
+  * adjustment_id : SERIAL <<PK>>
+  --
+  usn : TEXT <<FK>>
+  lab_id : INTEGER <<FK>>
+  new_start_time : TIMESTAMP
+  new_end_time : TIMESTAMP
+  reason : TEXT
+  (written, never read)
+}
+
+teachers |o--o{ lab_sessions
+lab_sessions |o--o{ als
+lab_sessions |o--o{ sls
+students |o--o{ sls
+sls |o--o{ al
+sls |o--o{ fs
+students |o--o{ ta
+lab_sessions |o--o{ ta
+@enduml

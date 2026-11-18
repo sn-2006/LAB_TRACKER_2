@@ -1,0 +1,25 @@
+@startuml comm-join-collaboration
+' Collaboration (communication-style) diagram for the CRC walkthrough:
+' "Student joins a lab session and participation is recorded" (UC-12)
+' PlantUML has no native communication diagram; objects + numbered link labels are used.
+left to right direction
+
+object ":MonitoringAgent" as agent
+object ":Authenticator" as auth
+object ":ParticipationService" as ps
+object ":AuthService" as authsvc
+object "s42 : LabSession" as sess
+object "p7 : Participation" as part
+object "c12 : Connection" as conn
+object ":TokenService" as tok
+object ":FileSystemMonitor" as fsm
+
+agent --> auth : 1: authenticate("asha")
+auth --> ps : 2: joinLab(loginId, password, client)
+ps --> authsvc : 3: authenticateStudent(loginId, password)
+ps --> sess : 4: isActiveAt(now)
+ps --> part : 5: findOrCreate / openConnection(client, now)
+part --> conn : 5.1: <<create>>
+ps --> tok : 6: issueStudentToken(student, c12, s42, grace)
+agent --> fsm : 7: start() [baseline or resume]
+@enduml

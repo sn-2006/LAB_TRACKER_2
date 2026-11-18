@@ -1,0 +1,42 @@
+@startuml act-attendance-computation
+' Activity diagram — AttendanceService.finalise / computeProvisional with ThresholdAttendancePolicy
+' FR-AT-01..07; thresholds pending confirmation (OD-01); stale counting OD-03
+start
+:Load LabSession window [startTime, endTime];
+:Load roster (all active registered students, OD-06);
+:Load Participations + Connections of session;
+repeat :Take next roster student;
+  if (Participation exists?) then (no)
+    :status := ABSENT;
+  else (yes)
+    :intervals := each Connection [loginTime, logoutTime or lastSeenAt];
+    if (countStale?) then (no)
+      :end open intervals at lastSeenAt\n(stale time excluded);
+    else (yes)
+      :extend open intervals to min(now, lastSeenAt + grace);
+    endif
+    :clip intervals to session window;
+    :merge overlapping intervals;
+    :connectedSeconds := sum(lengths);
+    :percent := connectedSeconds / sessionSeconds * 100;
+    if (percent >= presentPercent?) then (yes)
+      if (firstJoinedAt > startTime + lateMinutes?) then (yes)
+        :status := LATE;
+      else (no)
+        :status := PRESENT;
+      endif
+    else (no)
+      :status := PARTIAL;
+    endif
+  endif
+  :build AttendanceRecord(status, connectedSeconds,\nfirstJoinedAt, lastSeenAt, connectionCount, policyId);
+repeat while (more students?) is (yes)
+->no;
+if (finalising?) then (yes)
+  :AttendanceRepository.replaceForSession (transaction);
+  :LabSession.markAttendanceFinalized(now);
+else (no)
+  :return provisional records (not stored);
+endif
+stop
+@enduml

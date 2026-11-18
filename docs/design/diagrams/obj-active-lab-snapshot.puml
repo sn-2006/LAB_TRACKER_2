@@ -1,0 +1,119 @@
+@startuml obj-active-lab-snapshot
+' Object diagram — snapshot at 2026-11-20 10:42:00 during an active lab (fictional data)
+' Asha reconnected once (c11 closed by student exit, c12 active);
+' Ravi's Wi-Fi dropped 55 s ago (c13 STALE, within the 300 s grace period);
+' Kiran never joined (no Participation -> will be ABSENT).
+' Attendance not yet finalised (attendanceFinalizedAt = null).
+
+object "t1 : Teacher" as t1 {
+  teacherId = 1
+  loginId = "t.rao"
+  name = "Dr. Rao"
+}
+object "lab1 : Lab" as lab1 {
+  labId = 1
+  labName = "OS Lab"
+}
+object "s42 : LabSession" as s42 {
+  labSessionId = 42
+  startTime = 2026-11-20 10:00
+  endTime = 2026-11-20 12:00
+  cancelledAt = null
+  endedAt = null
+  attendanceFinalizedAt = null
+}
+object "asha : Student" as asha {
+  usn = "1XX24CS101"
+  loginId = "asha"
+  active = true
+}
+object "ravi : Student" as ravi {
+  usn = "1XX24CS102"
+  loginId = "ravi"
+  active = true
+}
+object "kiran : Student" as kiran {
+  usn = "1XX24CS103"
+  loginId = "kiran"
+  active = true
+}
+object "p7 : Participation" as p7 {
+  participationId = 7
+  firstJoinedAt = 10:03:10
+  lastSeenAt = 10:41:58
+  closedAt = null
+}
+object "p8 : Participation" as p8 {
+  participationId = 8
+  firstJoinedAt = 10:12:40
+  lastSeenAt = 10:41:05
+  closedAt = null
+}
+object "c11 : Connection" as c11 {
+  connectionId = 11
+  loginTime = 10:03:10
+  logoutTime = 10:20:02
+  closeReason = STUDENT_EXIT
+  client = linux/bash/agent 1.0.0
+}
+object "c12 : Connection" as c12 {
+  connectionId = 12
+  loginTime = 10:21:30
+  logoutTime = null
+  lastSeenAt = 10:41:58
+  client = linux/bash/agent 1.0.0
+}
+object "c13 : Connection" as c13 {
+  connectionId = 13
+  loginTime = 10:12:40
+  logoutTime = null
+  lastSeenAt = 10:41:05
+  client = win32/powershell/agent 1.0.0
+}
+object "e301 : CommandEvent" as e301 {
+  seq = 18
+  command = "gcc main.c -o main"
+  cwd = "."
+  exitCode = 0
+  shell = BASH
+  redacted = false
+}
+object "e302 : FileEvent" as e302 {
+  seq = 19
+  changeType = MODIFIED
+  relativePath = "src/main.c"
+  sizeBytes = 412
+  truncated = false
+}
+object "policy : ThresholdAttendancePolicy" as pol {
+  presentPercent = 75
+  lateMinutes = 10
+  countStale = false
+}
+
+t1 -- s42 : creator
+lab1 -- s42 : lab
+s42 *-- p7
+s42 *-- p8
+asha -- p7
+ravi -- p8
+p7 *-- c11
+p7 *-- c12
+p8 *-- c13
+p7 *-- e301
+p7 *-- e302
+c12 -- e301 : source
+c12 -- e302 : source
+
+note right of c13
+  getState(10:42:00, 30) = STALE
+  (55 s since lastSeenAt; closed only after 300 s grace)
+end note
+note bottom of kiran
+  no Participation in s42
+  -> ABSENT when attendance is finalised
+end note
+note bottom of pol
+  values pending confirmation (OD-01)
+end note
+@enduml

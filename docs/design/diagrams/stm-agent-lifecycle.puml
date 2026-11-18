@@ -1,0 +1,34 @@
+@startuml stm-agent-lifecycle
+' State chart — MonitoringAgent lifecycle (AgentState enum).
+' OD-04 default: no active lab => exit (no WAITING state).
+
+state CONFIG_CHECK
+state AUTHENTICATING
+state MONITORING
+state OFFLINE
+state ENDING
+state STOPPING
+state EXITED
+
+MONITORING : do / capture commands + files into EventQueue
+OFFLINE : do / keep capturing; shell NOT terminated (FR-PC-12)
+ENDING : entry / warn student in terminal
+STOPPING : entry / stop monitors, final scan
+STOPPING : do / DeliveryWorker.flush(SHUTDOWN_FLUSH_SECONDS)
+STOPPING : exit / logout; ShellProcess.terminateTree(grace)
+
+[*] --> CONFIG_CHECK
+CONFIG_CHECK --> AUTHENTICATING : config valid, backend reachable
+CONFIG_CHECK --> EXITED : invalid workspace / backend unreachable
+AUTHENTICATING --> MONITORING : login ok / notice; start monitors; spawn shell
+AUTHENTICATING --> EXITED : bad credentials x3 / no active lab
+MONITORING --> OFFLINE : status request fails
+OFFLINE --> MONITORING : status ok [connection still open]
+MONITORING --> ENDING : status = "ending"
+ENDING --> STOPPING : status = "ended"
+MONITORING --> STOPPING : status = "ended" or 401 REVOKED
+OFFLINE --> STOPPING : 401 REVOKED or [now >= last known lab end]
+MONITORING --> STOPPING : student exits shell / Ctrl-C
+STOPPING --> EXITED
+EXITED --> [*]
+@enduml

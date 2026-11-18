@@ -1,0 +1,66 @@
+@startuml seq-01-join-lab
+' Sequence 1 — Student joins a lab (UC-12, includes Authenticate Student; FR-SA-01..09, FR-PC-01..04)
+autonumber
+actor Student
+participant "start_lab.sh /\nstart_lab.ps1" as Launcher
+participant ":MonitoringAgent" as Agent
+participant ":Authenticator" as Auth
+participant ":ApiClient" as Api
+box "Teacher laptop — backend" #F4F4FA
+participant ":AgentRoutes" as Routes
+participant ":ParticipationService" as PS
+participant ":AuthService" as AS
+participant ":LabSessionRepository" as LSR
+participant ":ParticipationRepository" as PR
+participant ":TokenService" as TS
+database "PostgreSQL" as DB
+end box
+participant ":FileSystemMonitor" as FSM
+participant ":SessionMonitor" as SM
+participant ":ShellAdapterFactory" as SAF
+participant ":ShellProcess" as Shell
+
+Student -> Launcher : run launcher
+Launcher -> Launcher : check Node >= 20, GET /api/health
+alt prerequisite missing / backend unreachable
+  Launcher --> Student : error + corrective action
+else ok
+  Launcher -> Agent : node agent/bin/lab-agent.js
+  Agent -> Auth : authenticate(defaultLoginId = OS user)
+  Auth -> Student : prompt login ID, hidden password
+  Student --> Auth : credentials
+  Auth -> Api : login(credentials, clientInfo)
+  Api -> Routes : POST /api/agent/login
+  Routes -> PS : joinLab(loginId, password, client)
+  PS -> AS : authenticateStudent(loginId, password)
+  AS --> PS : student
+  PS -> LSR : findActiveAt(now)
+  LSR -> DB : SELECT
+  alt no active LabSession
+    PS --> Routes : NoActiveLab(next scheduled)
+    Routes --> Api : 403 NO_ACTIVE_LAB
+    Api --> Auth : error
+    Auth --> Student : "No lab active (next: 14:00)"; exit
+  else LabSession s active
+    PS -> DB : BEGIN
+    PS -> PR : closeOpenConnectionsOf(usn, SUPERSEDED, now, tx)
+    PS -> PR : findOrCreate(s.labSessionId, usn, now, tx)
+    PS -> PR : insertConnection(participationId, client, now, tx)
+    PS -> DB : COMMIT
+    PS -> TS : issueStudentToken(student, connection, s, graceSeconds)
+    TS --> PS : token
+    PS --> Routes : JoinResult(token, participationId, connectionId, resumed, lab, serverTime)
+    Routes --> Api : 200 JSON
+    Api --> Auth : LoginResponse
+    Auth --> Agent : AgentSession
+    Agent -> Agent : config.assertWorkspaceAllowed()
+    Agent --> Student : monitoring notice (FR-SA-06)
+    Agent -> FSM : start() [baseline scan, or resume from FileStateStore]
+    Agent -> SM : start()
+    Agent -> SAF : createFor(platform, preference)
+    SAF --> Agent : ShellAdapter (Bash or PowerShell)
+    Agent -> Shell : spawn(adapter.buildLaunchSpec(workspace, spool))
+    Shell --> Student : interactive prompt in workspace
+  end
+end
+@enduml

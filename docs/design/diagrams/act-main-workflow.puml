@@ -1,0 +1,64 @@
+@startuml act-main-workflow
+' Activity diagram — main Lab Tracker workflow (required faculty activity diagram)
+|Teacher|
+start
+:Log in to dashboard (UC-01);
+if (Start now?) then (yes)
+  :Start lab now (UC-03);
+else (no)
+  :Schedule lab (UC-04);
+  |Backend|
+  :Wait until startTime (time-driven);
+endif
+|Backend|
+:LabSession ACTIVE;
+
+|Student|
+:Run launcher (start_lab.sh / start_lab.ps1);
+|Agent|
+:Check Node >= 20 and backend health;
+:Prompt login ID + hidden password;
+|Backend|
+:Authenticate student;
+if (Credentials valid and lab active?) then (yes)
+  :Find or create Participation;\nopen Connection; issue token;
+else (no)
+  |Agent|
+  :Show reason; exit;
+  stop
+endif
+|Agent|
+:Show monitoring notice;\nspawn hooked shell in workspace;
+
+fork
+  |Student|
+  repeat
+    :Enter command / edit files;
+  repeat while (still working?) is (yes)
+  ->no;
+  :Exit shell;
+fork again
+  |Agent|
+  :Capture command lines and file changes\n-> EventQueue (durable);
+  :Deliver batches with retry;
+  |Backend|
+  :Validate + store events once;
+fork again
+  |Teacher|
+  :Monitor students and activity (UC-07/08);
+end fork
+
+|Backend|
+if (Ended by teacher?) then (yes)
+  :End lab early (UC-06);
+else (no)
+  :ExpiryService detects endTime passed (UC-18);
+endif
+:Close all open connections;
+:Finalise attendance\n(AttendancePolicy);
+|Agent|
+:Flush queue, terminate shell;
+|Teacher|
+:View attendance / history (UC-09/10);
+stop
+@enduml

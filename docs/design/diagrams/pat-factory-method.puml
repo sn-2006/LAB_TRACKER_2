@@ -1,0 +1,44 @@
+@startuml pat-factory-method-before
+' Creational — Factory Method (parameterized). BEFORE: scripts/start_lab.sh (existing, Bash only)
+skinparam classAttributeIconSize 0
+hide empty members
+class "start_lab.sh  <<script, existing>>" as Script {
+  - LOGIN_ID = $(whoami)
+  - RCFILE = lab_users/<id>/.bash_init
+  + main() : void
+  - writeBashInitWithDebugTrap() : void
+  - launch "bash --rcfile" : void
+}
+note right of Script
+  Shell choice hard-wired: only Bash, DEBUG trap + curl + python3
+  generated inline (start_lab.sh:86-116).
+  No Windows PowerShell support; adding one means editing
+  this script in several places.
+end note
+@enduml
+
+@startuml pat-factory-method-after
+' AFTER: ShellAdapterFactory.createFor() decides which concrete ShellAdapter to create
+skinparam classAttributeIconSize 0
+hide empty members
+class MonitoringAgent {
+  - shell : ShellProcess
+  + run() : Promise<Integer>
+}
+class ShellAdapterFactory <<creator>> {
+  + createFor(platform : PlatformInfo, preference : ShellType [0..1]) : ShellAdapter
+}
+interface ShellAdapter <<product>> {
+  + getShellType() : ShellType
+  + buildLaunchSpec(workspace : String, spoolPath : String) : LaunchSpec
+  + parseRecord(line : String) : CommandRecord [0..1]
+}
+class BashShellAdapter <<concrete product>>
+class PowerShellAdapter <<concrete product>>
+MonitoringAgent ..> ShellAdapterFactory : asks
+ShellAdapterFactory ..> BashShellAdapter : <<creates>> linux / git-bash / wsl
+ShellAdapterFactory ..> PowerShellAdapter : <<creates>> win32 default
+BashShellAdapter ..|> ShellAdapter
+PowerShellAdapter ..|> ShellAdapter
+MonitoringAgent --> ShellAdapter : uses only the interface
+@enduml

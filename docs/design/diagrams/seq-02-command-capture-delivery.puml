@@ -1,0 +1,67 @@
+@startuml seq-02-command-capture-delivery
+' Sequence 2 — A command is captured and delivered exactly-once-stored (UC-13 includes UC-15)
+' FR-CM-01..07, FR-ED-01..11
+autonumber
+actor Student
+participant ":ShellProcess\n(bash/pwsh + hook)" as Shell
+collections "cmd spool file" as Spool
+participant ":CommandMonitor" as CM
+participant ":ShellAdapter" as SA
+participant ":Redactor" as Red
+participant ":EventFactory" as EF
+participant ":EventQueue" as Q
+participant ":DeliveryWorker" as DW
+participant ":ApiClient" as Api
+box "Teacher laptop — backend" #F4F4FA
+participant ":AuthMiddleware" as MW
+participant ":AgentRoutes" as Routes
+participant ":EventIngestionService" as ING
+participant ":MonitoringEventMapper" as Map
+participant ":EventRepository" as ER
+database "PostgreSQL" as DB
+end box
+
+Student -> Shell : types "gcc main.c -o main" + Enter
+Shell -> Shell : execute; prompt hook runs
+Shell -> Spool : append record (time, exit, histId, cwd, cmd)
+CM -> Spool : read new line
+CM -> SA : parseRecord(line)
+SA --> CM : CommandRecord
+CM -> Red : redact(record.command)
+Red --> CM : RedactionResult(text, redacted=false)
+CM -> EF : createCommandEvent(record, redaction)
+EF --> CM : envelope(eventId=UUID, seq=18, occurredAt)
+CM -> Q : enqueue([envelope])
+note right of Q : persisted to disk BEFORE any send (FR-ED-02)
+
+loop every delivery cycle
+  DW -> Q : nextBatch(100, 512 KB)
+  Q --> DW : batch
+  DW -> Api : postEvents(batch)
+  Api -> MW : POST /api/agent/events (Bearer student token)
+  MW -> MW : verify token, role = STUDENT, connection open
+  MW -> Routes : next() [claims]
+  Routes -> ING : ingest(claims, batch)
+  loop each envelope
+    ING -> Map : fromEnvelope(envelope, claims, receivedAt)
+    Map --> ING : CommandEvent
+    ING -> ING : event.validate(sessionWindow ± tolerance)
+  end
+  ING -> ER : insertIgnoringDuplicates(validEvents)
+  ER -> DB : INSERT ... ON CONFLICT (event_id) DO NOTHING
+  ER --> ING : InsertOutcome(inserted, duplicates)
+  ING --> Routes : IngestResult(accepted, duplicate, rejected)
+  Routes --> Api : 200
+  alt success
+    Api --> DW : IngestResult
+    DW -> Q : acknowledge(accepted + duplicate)
+    DW -> Q : reject(rejected)
+  else network error / timeout / 5xx / 429
+    Api --> DW : RetryableError
+    DW -> DW : wait nextDelay(false) [1 s .. 60 s, jitter]
+  else 401 REVOKED (superseded)
+    Api --> DW : AuthError
+    DW -> DW : stop(); events stay queued
+  end
+end
+@enduml

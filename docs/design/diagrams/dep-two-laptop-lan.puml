@@ -1,0 +1,45 @@
+@startuml dep-two-laptop-lan
+' Deployment diagram — approved two-laptop LAN architecture (SRS CON-01, 07-cross-platform.md)
+
+node "Wi-Fi access point\n(same SSID, client-to-client allowed)" as AP <<device>>
+
+node "Laptop 1 — Teacher / Server\n(Windows 11 reference)" as T <<device>> {
+  node "Web browser" as BR <<executionEnvironment>> {
+    artifact "Dashboard bundle\n(frontend/dist or Vite dev :5173)" as FE
+  }
+  node "Node.js 20+" as TN <<executionEnvironment>> {
+    artifact "backend/server.js\n(Express API :3001, ExpiryService timer)" as BE
+  }
+  node "PostgreSQL server" as PGS <<executionEnvironment>> {
+    database "lab_tracker" as DB
+  }
+  artifact "backend/.env\n(JWT_SECRET, PG*, CORS_ORIGINS, thresholds)" as ENV
+  component "Windows Defender Firewall\n(inbound TCP 3001, Private profile)" as FW
+}
+
+node "Laptop 2 — Student / Client\n(Windows 10/11 or Linux)" as S <<device>> {
+  node "Node.js 20+" as SN <<executionEnvironment>> {
+    artifact "agent/bin/lab-agent.js\n(zero dependencies)" as AGT
+  }
+  node "Bash (Linux / Git Bash / WSL)\nor PowerShell 5.1 / 7" as SHL <<executionEnvironment>> {
+    artifact "bash-hook.sh /\npowershell-hook.ps1" as HK
+  }
+  artifact "scripts/start_lab.sh\nscripts/start_lab.ps1 / .cmd" as LN
+  folder "workspace\nlab_users/<login_id>/" as WS
+  folder "agent data dir\n~/.lab-agent or %LOCALAPPDATA%\\LabAgent\n(queue.jsonl, files state, cmd spool)" as AD
+  artifact "root .env\n(LAB_BACKEND_URL=http://<teacher-LAN-IP>:3001)" as SENV
+}
+
+node "Laptop N — further students\n(same as Laptop 2)" as SX <<device>>
+
+FE --> BE : HTTP JSON (localhost)\nteacher JWT
+BE --> DB : TCP 5432 (local)
+AGT --> BE : HTTP JSON, student JWT\nPOST /api/agent/events, GET /api/agent/status\nvia Wi-Fi LAN, TCP 3001
+LN --> AGT : launches
+AGT --> HK : spawns hooked shell
+AGT --> WS : scans (read-only)
+AGT --> AD : read/write
+T -- AP : Wi-Fi
+S -- AP : Wi-Fi
+SX -- AP : Wi-Fi
+@enduml

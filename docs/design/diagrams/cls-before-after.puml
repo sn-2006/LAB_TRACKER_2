@@ -1,0 +1,115 @@
+@startuml cls-before-backend
+' BEFORE — backend/server.js as one module (435 lines): routes + rules + SQL + file I/O
+skinparam classAttributeIconSize 0
+hide empty members
+class "server.js  <<module, existing>>" as Server {
+  + JWT_SECRET = fallback literal
+  + pool : Pool (database hard-coded)
+  + requireAuth(req, res, next)
+  + POST /api/login (plaintext compare)
+  + GET /api/active-sessions (SQL + readFileSync)
+  + POST /api/start-lab (lab_id = 1)
+  + POST /api/end-lab (closes ALL sessions)
+  + GET /api/current-lab, /api/next-lab
+  + GET /api/attendance (rule in SQL)
+  + POST /api/start-session (409 on duplicate)
+  + POST /api/end-session
+  + POST /api/log-command (path from body)
+  + POST /api/log-file (path from body)
+  + POST /api/lab/start, /lab/stop, /time-adjustment (dead)
+}
+@enduml
+
+@startuml cls-after-backend
+' AFTER — same endpoints, responsibilities split into layers (see cls-backend-design.puml)
+skinparam classAttributeIconSize 0
+hide empty members
+package presentation {
+  class AuthRoutes
+  class LabRoutes
+  class AgentRoutes
+  class MonitoringRoutes
+  class LegacyStudentRoutes <<disabled by default>>
+  class AuthMiddleware
+}
+package service {
+  class AuthService
+  class LabSessionService
+  class ParticipationService
+  class EventIngestionService
+  class AttendanceService
+  class MonitoringQueryService
+}
+package repository {
+  class LabSessionRepository
+  class ParticipationRepository
+  class EventRepository
+}
+package infrastructure {
+  class Config
+  class Database
+}
+AuthRoutes --> AuthService
+LabRoutes --> LabSessionService
+LabRoutes --> AttendanceService
+AgentRoutes --> ParticipationService
+AgentRoutes --> EventIngestionService
+MonitoringRoutes --> MonitoringQueryService
+LabSessionService --> LabSessionRepository
+ParticipationService --> ParticipationRepository
+EventIngestionService --> EventRepository
+LabSessionRepository ..> Database
+ParticipationRepository ..> Database
+EventRepository ..> Database
+AuthService ..> Config
+@enduml
+
+@startuml cls-before-participation
+' BEFORE — team draft StudentLabSession (one row = one login; table student_lab_sessions)
+skinparam classAttributeIconSize 0
+hide empty members
+class StudentLabSession {
+  participationId
+  joinTime
+  leaveTime
+  recordJoin()
+  recordLeave()
+  calculateDuration()
+}
+class Student
+class LabSession
+Student "1" -- "0..*" StudentLabSession
+LabSession "1" *-- "0..*" StudentLabSession
+note bottom of StudentLabSession
+  Conflates "attended this lab" with "one network login".
+  Reconnect => second row or 409 lockout (server.js:348-351).
+end note
+@enduml
+
+@startuml cls-after-participation
+' AFTER — split by responsibility (use-case driven, UC-16 Reconnect)
+skinparam classAttributeIconSize 0
+hide empty members
+class Participation {
+  - participationId : Integer
+  - firstJoinedAt : DateTime
+  - lastSeenAt : DateTime
+  + openConnection(client : ClientInfo, now : DateTime) : Connection
+  + connectedSeconds(window : TimeInterval, countStale : Boolean, staleSeconds : Integer) : Integer
+}
+class Connection {
+  - connectionId : Integer
+  - loginTime : DateTime
+  - logoutTime : DateTime [0..1]
+  - lastSeenAt : DateTime
+  - closeReason : CloseReason [0..1]
+  + getState(now : DateTime, staleSeconds : Integer) : ConnectionState
+  + recordHeartbeat(now : DateTime) : void
+  + close(reason : CloseReason, at : DateTime) : void
+}
+class Student
+class LabSession
+LabSession "1" *-- "0..*" Participation
+Student "1" -- "0..*" Participation
+Participation "1" *-- "1..*" Connection
+@enduml

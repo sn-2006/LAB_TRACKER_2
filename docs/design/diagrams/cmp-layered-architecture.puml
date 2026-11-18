@@ -1,0 +1,73 @@
+@startuml cmp-layered-architecture
+' Component diagram — Layers architectural pattern; arrows = allowed dependency direction (downwards only)
+skinparam componentStyle uml2
+
+package "Teacher laptop" {
+  package "Dashboard (React/Vite) — MVC" {
+    [Views\n(LoginPage, DashboardPage, StudentActivityModal,\nAttendancePanel, HistoryPage)] as V
+    [Controllers / hooks\n(useAuth, usePolling, useLabControls)] as C
+    [Model / ApiClient\n(api/client.js)] as M
+    V --> C
+    C --> M
+  }
+
+  package "Backend (Node.js / Express)" {
+    package "Presentation layer" {
+      [Routes\n(Auth, Lab, Agent, Monitoring, History, LegacyStudent*)] as R
+      [Middleware\n(AuthMiddleware, ErrorHandler, validate, rateLimit)] as MW
+    }
+    package "Service layer" {
+      [Application services\n(Auth, Token, LabSession, Participation,\nEventIngestion, Expiry, Attendance,\nMonitoringQuery, History)] as S
+    }
+    package "Domain layer" {
+      [Domain model\n(User, Teacher, Student, LabSession, Participation,\nConnection, MonitoringEvent+, AttendanceRecord,\nAttendancePolicy)] as D
+    }
+    package "Data-access layer" {
+      [Repositories\n(Teacher, Student, LabSession,\nParticipation, Event, Attendance)] as REPO
+    }
+    package "Infrastructure" {
+      [Database (pg Pool)] as DBM
+      [Config] as CFG
+    }
+    R --> MW
+    R --> S
+    S --> D
+    S --> REPO
+    REPO --> D
+    REPO --> DBM
+    S --> CFG
+  }
+  database "PostgreSQL\nlab_tracker" as PG
+  DBM --> PG
+}
+
+package "Student laptop" {
+  [Launcher\n(start_lab.sh / start_lab.ps1 / .cmd)] as L
+  package "Monitoring Agent (Node.js)" {
+    [MonitoringAgent\n(lifecycle controller)] as AG
+    [Monitors\n(CommandMonitor, FileSystemMonitor, SessionMonitor)] as MON
+    [Event pipeline\n(EventFactory, EventQueue, DeliveryWorker)] as PIPE
+    [ApiClient] as AC
+    [Shell adapters\n(ShellAdapterFactory, Bash/PowerShell adapters,\nShellProcess)] as SH
+    AG --> MON
+    AG --> SH
+    MON --> PIPE
+    PIPE --> AC
+    AG --> AC
+  }
+  [Hooked shell\n(bash-hook.sh / powershell-hook.ps1)] as HOOK
+  L --> AG
+  SH --> HOOK
+  HOOK ..> MON : local spool file
+}
+
+interface "REST /api/*\n(teacher JWT)" as TAPI
+interface "REST /api/agent/*\n(student JWT)" as SAPI
+R - TAPI
+R - SAPI
+M --> TAPI : HTTP JSON
+AC --> SAPI : HTTP JSON over Wi-Fi LAN
+note bottom of R
+  * LegacyStudentRoutes disabled by default (C4)
+end note
+@enduml

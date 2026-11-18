@@ -1,0 +1,62 @@
+@startuml seq-03-end-lab-attendance
+' Sequence 3 — Teacher ends a lab early and views attendance (UC-06 includes UC-19; UC-09)
+' FR-LM-06, FR-PC-10/11, FR-AT-01..06
+autonumber
+actor Teacher
+participant ":Dashboard\n(React)" as UI
+box "Teacher laptop — backend" #F4F4FA
+participant ":AuthMiddleware" as MW
+participant ":LabRoutes" as Routes
+participant ":LabSessionService" as LSS
+participant "s42 : LabSession" as S
+participant ":LabSessionRepository" as LSR
+participant ":ParticipationRepository" as PR
+participant ":AttendanceService" as ATT
+participant ":AttendancePolicy" as POL
+participant ":StudentRepository" as SR
+participant ":AttendanceRepository" as AR
+database "PostgreSQL" as DB
+end box
+participant ":SessionMonitor\n(each agent)" as SM
+
+Teacher -> UI : click "Stop Session"
+UI -> MW : POST /api/end-lab (teacher token)
+MW -> Routes : next() [claims role = TEACHER]
+Routes -> LSS : endEarly(42, teacherId)
+LSS -> LSR : findActiveAt(now)
+LSR --> LSS : s42
+LSS -> S : endEarly(now)
+note right of S : guard: getState(now) = ACTIVE\nendTime := now; endedAt := now
+LSS -> DB : BEGIN
+LSS -> LSR : update(s42)
+LSS -> PR : closeAllForSession(42, TEACHER_ENDED, now)
+LSS -> ATT : finalise(42)
+ATT -> SR : findRoster()
+ATT -> PR : findBySession(42)
+loop each roster student
+  ATT -> POL : classify(AttendanceInput)
+  POL --> ATT : PRESENT | LATE | PARTIAL | ABSENT
+end
+ATT -> AR : replaceForSession(42, records, tx)
+ATT -> S : markAttendanceFinalized(now)
+LSS -> LSR : update(s42)
+LSS -> DB : COMMIT
+LSS --> Routes : s42 (ENDED)
+Routes --> UI : 200 { message, session }
+UI --> Teacher : session stopped
+
+== within one heartbeat interval, on every student laptop ==
+SM -> MW : GET /api/agent/status
+MW --> SM : 401 REVOKED (connection closed)\nor { state: "ended" }
+SM -> SM : emit("ended") [Observer: MonitoringAgent.onSessionStatus -> shutdown(LAB_ENDED)]
+
+== teacher views attendance ==
+UI -> MW : GET /api/labs/42/attendance (teacher token)
+MW -> Routes : next() [claims role = TEACHER]
+Routes -> ATT : getAttendance(42)
+ATT -> AR : findBySession(42)
+AR --> ATT : frozen records
+ATT --> Routes : records
+Routes --> UI : 200 [ {usn, status, connectedSeconds, ...} ]
+UI --> Teacher : attendance table incl. ABSENT
+@enduml
