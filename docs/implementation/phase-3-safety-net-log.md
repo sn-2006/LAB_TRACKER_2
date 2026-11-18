@@ -32,6 +32,8 @@ Date: 2026-11-18. Approvals: D-G1 (subject to D-G4), D-G2, D-G3, D-G5, D-G7, D-B
 | Secret from `backend/.env` (you added it; present, ≥ 32 chars; value never displayed) | Server started |
 | `GET /api/me` without token / with a token signed with the **old literal** | 401 / 401 `Invalid or expired token` |
 | `GET /api/me` with a token signed with the configured secret (signed inside a Node process; value never printed) | 200 |
+
+> **Correction (Phase 3 refactoring, 2026-11-18):** the backend started on port 3999 for these checks was **not** actually stopped (the Git Bash `kill` does not terminate Windows Node processes reliably) and kept running, reachable on the LAN, until about 16:20. See the incident record in `phase-3-refactoring-log.md` §4.
 | Secret appears in server output | **No** (script check) |
 | Old literal anywhere in `server.js` | 0 occurrences |
 

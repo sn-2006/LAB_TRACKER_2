@@ -2,6 +2,8 @@
 
 Extends `docs/requirements/08-traceability-matrix.md`. The component codes in that matrix are refined here into classes.
 
+> **Phase 3 status (2026-11-18):** the backend is layered as in `diagrams/cls-backend-phase3-as-built.puml`. The domain classes in `backend/src/domain/` are implemented and unit-tested, but not yet wired into requests. Transitional components and deviations V1–V9 are listed in `docs/implementation/phase-3-refactoring-log.md` §5.
+
 ## 8.1 SRS component → design classes
 
 | SRS component | Design classes |

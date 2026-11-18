@@ -358,6 +358,13 @@ cd backend
 node server.js
 ```
 
+Run the backend tests (no database needed; 52 golden-master API cases plus domain unit tests):
+
+```bash
+cd backend
+npm test
+```
+
 Backend runs on:
 
 ```text

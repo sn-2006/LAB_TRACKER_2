@@ -1,0 +1,127 @@
+@startuml cls-backend-phase3-as-built
+' AS-BUILT backend after Phase 3 (behaviour-preserving refactor). Target design: cls-backend-design.puml.
+' <<transitional>> elements reproduce today's behaviour and are replaced in later phases
+' (see docs/implementation/phase-3-refactoring-log.md §5).
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "entry" {
+  class "server.js" as Entry <<entry>> {
+    loadConfig() -> createDatabase() -> createApp() -> listen(0.0.0.0)
+  }
+}
+
+package "src (composition)" {
+  class Config <<module>> {
+    + loadConfig() : Config
+    + port : String
+    + jwtSecret : String
+    + sessionsDir : String
+  }
+  class Database <<module>> {
+    + createDatabase() : Pool
+  }
+  class App <<composition root>> {
+    + createApp(pool : Pool, config : Config) : Express
+  }
+}
+
+package "presentation" {
+  class AuthMiddleware {
+    + createRequireAuth(tokenService : TokenService) : RequestHandler
+  }
+  class AuthRoutes
+  class HealthRoutes
+  class MonitoringRoutes
+  class LabRoutes
+  class AttendanceRoutes
+  class LegacyStudentRoutes <<deprecated>>
+}
+
+package "service" {
+  class TokenService {
+    + issueTeacherToken(teacher : Row) : String
+    + verify(token : String) : Claims
+  }
+  class AuthService {
+    + loginTeacher(loginId : String, password : String) : Promise<LoginResult>
+  }
+  class LabSessionService {
+    + startOrSchedule(duration, scheduledStart) : Promise<{session, status}> <<transitional>>
+    + endCurrent() : Promise<Row [0..1]> <<transitional>>
+    + getCurrent() : Promise<Row [0..1]>
+    + getNext() : Promise<Row [0..1]>
+  }
+  class MonitoringQueryService {
+    + listActiveSessionsWithLogs() : Promise<Row[]> <<transitional>>
+  }
+  class AttendanceService {
+    + getLegacyAttendance() : Promise<Row[]> <<transitional>>
+  }
+  class LegacyStudentService <<transitional>> {
+    + startSession(loginId : String) : Promise<Outcome>
+    + endSession(sessionId) : Promise<void>
+    + logCommand(sessionId, command : String) : void
+    + logFileEvent(sessionId, content : String) : void
+  }
+}
+
+package "repository" {
+  class TeacherRepository
+  class StudentRepository
+  class LabSessionRepository
+  class StudentSessionRepository
+  class AttendanceRepository
+  class HealthRepository
+  class LabDefinitionRepository <<dead endpoints OD-07>>
+  class TimeAdjustmentRepository <<dead endpoints OD-07>>
+}
+
+package "utils" {
+  class SessionLogFiles <<transitional>> {
+    + commandLogPath(id) : String
+    + eventLogPath(id) : String
+    + readIfExists(path : String) : String
+    + appendLine(path : String, text : String) : void
+  }
+  class Network {
+    + listLanIPv4Addresses() : String[]
+  }
+}
+
+package "domain (pure, not wired yet)" {
+  class "see cls-domain.puml" as Domain
+}
+
+Entry ..> Config
+Entry ..> Database
+Entry ..> App
+Entry ..> Network
+App ..> AuthMiddleware
+App ..> AuthRoutes
+App ..> HealthRoutes
+App ..> MonitoringRoutes
+App ..> LabRoutes
+App ..> AttendanceRoutes
+App ..> LegacyStudentRoutes
+AuthMiddleware --> TokenService
+AuthRoutes --> AuthService
+HealthRoutes --> HealthRepository : documented exception
+MonitoringRoutes --> MonitoringQueryService
+LabRoutes --> LabSessionService
+LabRoutes --> LabDefinitionRepository : documented exception
+LabRoutes --> TimeAdjustmentRepository : documented exception
+AttendanceRoutes --> AttendanceService
+LegacyStudentRoutes --> LegacyStudentService
+AuthService --> TeacherRepository
+AuthService --> TokenService
+LabSessionService --> LabSessionRepository
+LabSessionService --> StudentSessionRepository
+MonitoringQueryService --> StudentSessionRepository
+MonitoringQueryService --> SessionLogFiles
+AttendanceService --> AttendanceRepository
+LegacyStudentService --> StudentRepository
+LegacyStudentService --> LabSessionRepository
+LegacyStudentService --> StudentSessionRepository
+LegacyStudentService --> SessionLogFiles
+@enduml

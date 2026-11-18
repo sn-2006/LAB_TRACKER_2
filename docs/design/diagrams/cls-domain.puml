@@ -1,5 +1,7 @@
 @startuml cls-domain
 ' Domain (analysis) class diagram — final classes (docs/design/03-oo-analysis.md §3.6)
+' Updated in Phase 3 (R6) to match the implementation in backend/src/domain (deviations V1-V7:
+' docs/implementation/phase-3-refactoring-log.md §5). Read-only getters are implied and not drawn.
 ' Persistence mapping: docs/design/06-data-design.md
 hide empty members
 skinparam classAttributeIconSize 0
@@ -10,7 +12,7 @@ abstract class User {
   - passwordHash : String
   + {abstract} getId() : String
   + {abstract} getRole() : Role
-  + verifyPassword(plain : String) : Boolean
+  + verifyPassword(plain : String, hasher : PasswordHasher) : Promise<Boolean>
   + toClaims() : TokenClaims
 }
 
@@ -60,8 +62,10 @@ class Participation {
   - closedAt : DateTime [0..1]
   + openConnection(client : ClientInfo, now : DateTime) : Connection
   + getOpenConnection() : Connection [0..1]
-  + connectedSeconds(window : TimeInterval, countStale : Boolean, staleSeconds : Integer) : Integer
-  + close(now : DateTime) : void
+  + recordHeartbeat(now : DateTime) : void
+  + isOpen() : Boolean
+  + connectedSeconds(window : TimeInterval, countStale : Boolean = false, graceSeconds : Integer = 0, now : DateTime = window.end) : Integer
+  + close(now : DateTime, reason : CloseReason = LAB_ENDED) : void
 }
 
 class Connection {
@@ -84,7 +88,7 @@ abstract class MonitoringEvent {
   - occurredAt : DateTime
   - receivedAt : DateTime
   + {abstract} getType() : EventType
-  + validate(window : TimeInterval) : ValidationResult
+  + validate(window : TimeInterval, toleranceSeconds : Integer = 60) : ValidationResult
   # {abstract} validatePayload() : ValidationResult
   + {abstract} toTimelineEntry() : TimelineEntry
 }
@@ -113,7 +117,9 @@ class AgentEvent {
   - detail : String
 }
 
-class AttendanceRecord {
+class AttendanceRecord <<immutable>> {
+  + labSessionId : Integer {readOnly}
+  + usn : String {readOnly}
   - status : AttendanceStatus
   - connectedSeconds : Integer
   - firstJoinedAt : DateTime [0..1]
@@ -135,6 +141,28 @@ class ThresholdAttendancePolicy {
 }
 
 class PresentAtEndPolicy {
+}
+
+class TimeInterval <<datatype>> {
+  + start : DateTime {readOnly}
+  + end : DateTime {readOnly}
+  + seconds() : Number
+  + contains(time : DateTime) : Boolean
+  + overlaps(other : TimeInterval) : Boolean
+  + clipTo(window : TimeInterval) : TimeInterval [0..1]
+  + {static} unionSeconds(intervals : TimeInterval[]) : Number
+}
+class ClientInfo <<datatype>> {
+  + platform : String
+  + hostname : String
+  + shell : String
+  + agentVersion : String
+}
+class ValidationResult <<datatype>> {
+  + valid : Boolean
+  + code : String [0..1]
+  + {static} ok() : ValidationResult
+  + {static} fail(code : String) : ValidationResult
 }
 
 enum Role {
@@ -205,4 +233,7 @@ note bottom of Connection
   Existing table student_lab_sessions.
   STALE is derived: open and now - lastSeenAt > staleSeconds.
 end note
+Connection ..> ClientInfo
+LabSession ..> TimeInterval
+MonitoringEvent ..> ValidationResult
 @enduml

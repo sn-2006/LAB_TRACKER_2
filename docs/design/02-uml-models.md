@@ -75,4 +75,5 @@ Six diagrams, each with a distinct responsibility. There is no duplicate "teache
 | `er-as-is.puml`, `er-to-be.puml` | Database ER diagrams (`06-data-design.md`) |
 | `comm-join-collaboration.puml` | Collaboration for the CRC walkthrough (Task 1) |
 | `cls-before-after.puml` | Before/after class designs (Task 4) |
+| `cls-backend-phase3-as-built.puml` | As-built backend after the Phase 3 refactor, with «transitional» components (`docs/implementation/phase-3-refactoring-log.md` §5) |
 | `pat-*.puml` | Before/after diagrams for each design pattern (Task 5) |
