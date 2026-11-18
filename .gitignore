@@ -1,0 +1,38 @@
+# --- dependencies ---
+node_modules/
+
+# --- environment & secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- runtime data: student work and activity logs (never commit) ---
+/lab_users/
+sessions/
+*.log
+
+# --- generated build output ---
+/frontend/dist/
+
+# --- database backups and real seed data ---
+/backups/
+*.dump
+/db/seeds/*.local.sql
+
+# --- local agent data (development) ---
+.lab-agent/
+
+# --- archived obsolete files (kept locally, not versioned) ---
+/archive/
+
+# --- empty root lockfile (no root package.json) ---
+/package-lock.json
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
