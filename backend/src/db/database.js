@@ -1,18 +1,18 @@
 'use strict';
-// PostgreSQL connection pool (design class: Database, module singleton per process).
-// Phase 3: identical to the former inline code in server.js.
-// KNOWN DEFECT (TD-38): database name is hard-coded and PGDATABASE is ignored — Phase 4.
-// KNOWN DEFECT (TD-37): an idle-client error terminates the process — Phase 4.
+// PostgreSQL connection pool (design class: Database, one per process).
+// Phase 4 (P4-1):
+//   - TD-38 fixed: the database name comes from configuration (PGDATABASE, default lab_tracker).
+//     Host, port, user and password are still read by `pg` from PGHOST/PGPORT/PGUSER/PGPASSWORD.
+//   - TD-37 fixed: an error on an idle client is logged and the process keeps running. `pg`
+//     discards the broken client and opens a new one on the next query.
 const { Pool } = require('pg');
 
-function createDatabase() {
-  const pool = new Pool({
-    database: 'lab_tracker',
-  });
+function createDatabase({ database = 'lab_tracker', PoolClass = Pool, logError = console.error } = {}) {
+  const pool = new PoolClass({ database });
 
-  pool.on('error', (err, client) => {
-    console.error('Unexpected error on idle client', err);
-    process.exit(-1);
+  pool.on('error', (err) => {
+    // Message and code only: no connection string or credentials.
+    logError(`Unexpected error on idle database client: ${err && err.message}${err && err.code ? ` (${err.code})` : ''}`);
   });
 
   return pool;

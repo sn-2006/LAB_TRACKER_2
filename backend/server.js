@@ -1,21 +1,26 @@
 // Lab Tracker backend — entry point.
-// Wiring only: configuration -> database pool -> Express app -> listen.
+// Wiring only: configuration -> database pool -> Express app -> listen -> graceful shutdown.
 // Structure: docs/design/diagrams/cls-backend-design.puml; refactoring log: docs/implementation/.
 const { loadConfig } = require('./src/config');
 const { createDatabase } = require('./src/db/database');
 const { createApp } = require('./src/app');
 const { listLanIPv4Addresses } = require('./src/utils/network');
+const { createShutdown } = require('./src/utils/shutdown');
 
 const config = loadConfig();
-const pool = createDatabase();
+const pool = createDatabase({ database: config.database.database });
 const app = createApp({ pool, config });
-const port = config.port;
+const { port, host } = config;
 
-app.listen(port, '0.0.0.0', () => {
-  const lanIPs = listLanIPv4Addresses();
+const server = app.listen(port, host, () => {
   console.log(`Lab Tracker Backend API listening on port ${port}`);
   console.log(`Local:   http://localhost:${port}`);
-  if (lanIPs.length > 0) {
+  if (host === '0.0.0.0' || host === '::') {
+    const lanIPs = listLanIPv4Addresses();
     lanIPs.forEach(ip => console.log(`Network: http://${ip}:${port}  ← use this in student scripts`));
   }
 });
+
+const shutdown = createShutdown({ server, pool });
+process.once('SIGINT', () => shutdown('SIGINT'));
+process.once('SIGTERM', () => shutdown('SIGTERM'));

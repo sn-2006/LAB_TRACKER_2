@@ -1,34 +1,176 @@
 'use strict';
 // Configuration loading and validation (design class: Config).
-// Phase 3: behaviour identical to the former inline code in server.js:
 //   - dotenv reads <current working directory>/.env (unchanged; start the backend from backend/)
-//   - PORT falls back to 3001
-//   - JWT_SECRET is mandatory (>= 32 chars); the value is never printed
+//   - every setting is validated at startup; an invalid or missing mandatory setting stops the
+//     process with exit code 1 (FR-AD-05). Error messages name the setting, never its value.
+// Phase 4 (P4-1) adds HOST, CORS_ORIGINS, LEGACY_STUDENT_API, TEACHER_TOKEN_TTL, BCRYPT_COST,
+// login rate-limit values and honours PGDATABASE (TD-38). Settings are parsed here and applied by
+// the later Phase 4 steps (CORS: P4-2, legacy flag: P4-4, bcrypt: P4-6, token TTL: P4-7, limits: P4-8).
 const path = require('path');
 
 const MIN_JWT_SECRET_LENGTH = 32;
+const MIN_BCRYPT_COST = 10;
+const MAX_BCRYPT_COST = 15;
+const MAX_TOKEN_TTL_SECONDS = 7 * 24 * 3600;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
+
+const DEFAULTS = Object.freeze({
+  PORT: 3001,
+  HOST: '0.0.0.0',
+  CORS_ORIGINS: 'http://localhost:5173',
+  LEGACY_STUDENT_API: false,
+  TEACHER_TOKEN_TTL: '12h',
+  BCRYPT_COST: 10,
+  LOGIN_RATE_LIMIT_PER_ID: 5,
+  LOGIN_RATE_LIMIT_PER_IP: 100,
+  LOGIN_RATE_LIMIT_WINDOW_SECONDS: 300,
+  PGDATABASE: 'lab_tracker',
+});
 
 // backend/ directory and the legacy flat-file log directory (<repo>/sessions), exactly as the
 // former `path.join(__dirname, '../sessions')` in backend/server.js.
 const BACKEND_DIR = path.join(__dirname, '..');
 const SESSIONS_DIR = path.join(BACKEND_DIR, '../sessions');
 
-function loadConfig() {
-  require('dotenv').config();
+class ConfigError extends Error {
+  constructor(problems) {
+    super(`Invalid configuration: ${problems.join('; ')}`);
+    this.name = 'ConfigError';
+    this.problems = problems;
+  }
+}
 
-  const jwtSecret = process.env.JWT_SECRET;
+// --- small parsers: each returns the parsed value or pushes a problem (never echoing the value) ---
+
+function isSet(env, name) {
+  return env[name] !== undefined && String(env[name]).trim() !== '';
+}
+
+function parseIntSetting(env, name, { min, max }, problems) {
+  if (!isSet(env, name)) return DEFAULTS[name];
+  const raw = String(env[name]).trim();
+  if (!/^\d+$/.test(raw)) {
+    problems.push(`${name} must be a whole number between ${min} and ${max}`);
+    return undefined;
+  }
+  const n = Number(raw);
+  if (n < min || n > max) {
+    problems.push(`${name} must be between ${min} and ${max}`);
+    return undefined;
+  }
+  return n;
+}
+
+function parseBoolSetting(env, name, problems) {
+  if (!isSet(env, name)) return DEFAULTS[name];
+  const raw = String(env[name]).trim().toLowerCase();
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  problems.push(`${name} must be "true" or "false"`);
+  return undefined;
+}
+
+// Accepts jsonwebtoken-style durations restricted to <n>[s|m|h|d] or plain seconds.
+function parseDurationSeconds(env, name, problems) {
+  const raw = isSet(env, name) ? String(env[name]).trim() : DEFAULTS[name];
+  const m = /^([1-9]\d*)([smhd]?)$/.exec(raw);
+  if (!m) {
+    problems.push(`${name} must look like 30m, 12h, 1d or a number of seconds`);
+    return undefined;
+  }
+  const factor = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }[m[2]];
+  const seconds = Number(m[1]) * factor;
+  if (seconds > MAX_TOKEN_TTL_SECONDS) {
+    problems.push(`${name} must not exceed 7 days`);
+    return undefined;
+  }
+  return seconds;
+}
+
+// Comma-separated list of exact browser origins (scheme://host[:port]); "*" is not allowed (SEC-07).
+function parseOrigins(env, name, problems) {
+  const raw = isSet(env, name) ? String(env[name]) : DEFAULTS[name];
+  const items = raw.split(',').map(s => s.trim()).filter(Boolean);
+  if (items.length === 0) {
+    problems.push(`${name} must list at least one origin`);
+    return undefined;
+  }
+  const origins = [];
+  for (const item of items) {
+    let url;
+    try { url = new URL(item); } catch { url = null; }
+    const ok = url && (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.origin === item.replace(/\/$/, '');
+    if (!ok) {
+      problems.push(`${name} entries must be exact origins such as http://localhost:5173 (no "*", path or query)`);
+      return undefined;
+    }
+    origins.push(url.origin);
+  }
+  return Object.freeze([...new Set(origins)]);
+}
+
+// Pure: validates an environment object and returns the frozen configuration, or throws ConfigError.
+function parseConfig(env) {
+  const problems = [];
+
+  const jwtSecret = env.JWT_SECRET;
   if (!jwtSecret || jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
-    // Never print the value itself.
-    console.error(`FATAL: JWT_SECRET is missing or shorter than ${MIN_JWT_SECRET_LENGTH} characters. ` +
-      'Set it in backend/.env (see README "Run Backend"). Refusing to start.');
-    process.exit(1);
+    problems.push(`JWT_SECRET is missing or shorter than ${MIN_JWT_SECRET_LENGTH} characters`);
   }
 
+  const port = parseIntSetting(env, 'PORT', { min: 1, max: 65535 }, problems);
+  const host = isSet(env, 'HOST') ? String(env.HOST).trim() : DEFAULTS.HOST;
+  const corsOrigins = parseOrigins(env, 'CORS_ORIGINS', problems);
+  const legacyStudentApi = parseBoolSetting(env, 'LEGACY_STUDENT_API', problems);
+  const teacherTokenTtlSeconds = parseDurationSeconds(env, 'TEACHER_TOKEN_TTL', problems);
+  const bcryptCost = parseIntSetting(env, 'BCRYPT_COST', { min: MIN_BCRYPT_COST, max: MAX_BCRYPT_COST }, problems);
+  const perLoginId = parseIntSetting(env, 'LOGIN_RATE_LIMIT_PER_ID', { min: 1, max: 1000 }, problems);
+  const perIp = parseIntSetting(env, 'LOGIN_RATE_LIMIT_PER_IP', { min: 1, max: 100000 }, problems);
+  const windowSeconds = parseIntSetting(env, 'LOGIN_RATE_LIMIT_WINDOW_SECONDS', { min: 1, max: 86400 }, problems);
+
+  // D8: the impersonable legacy endpoints may only be enabled on a loopback-only server.
+  if (legacyStudentApi === true && !LOOPBACK_HOSTS.has(host)) {
+    problems.push('LEGACY_STUDENT_API=true is only allowed when HOST is a loopback address (127.0.0.1, ::1 or localhost)');
+  }
+
+  if (problems.length > 0) throw new ConfigError(problems);
+
   return Object.freeze({
-    port: process.env.PORT || 3001,
+    port,
+    host,
     jwtSecret,
     sessionsDir: SESSIONS_DIR,
+    corsOrigins,
+    legacyStudentApi,
+    teacherTokenTtlSeconds,
+    bcryptCost,
+    loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),
+    // Other connection settings (PGHOST, PGPORT, PGUSER, PGPASSWORD) are read by `pg` itself.
+    database: Object.freeze({ database: isSet(env, 'PGDATABASE') ? String(env.PGDATABASE).trim() : DEFAULTS.PGDATABASE }),
   });
 }
 
-module.exports = { loadConfig, MIN_JWT_SECRET_LENGTH, SESSIONS_DIR };
+// Loads backend/.env (from the working directory) and validates it. On failure prints the
+// problems (setting names only) and exits with code 1.
+function loadConfig({ env = process.env, loadDotenv = true } = {}) {
+  if (loadDotenv) require('dotenv').config();
+  try {
+    return parseConfig(env);
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    for (const problem of error.problems) console.error(`FATAL: ${problem}.`);
+    console.error('Fix the settings in backend/.env (see backend/.env.example). Refusing to start.');
+    process.exit(1);
+  }
+}
+
+module.exports = {
+  loadConfig,
+  parseConfig,
+  ConfigError,
+  DEFAULTS,
+  MIN_JWT_SECRET_LENGTH,
+  MIN_BCRYPT_COST,
+  SESSIONS_DIR,
+};

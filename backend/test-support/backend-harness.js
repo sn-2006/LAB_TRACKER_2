@@ -62,10 +62,15 @@ async function startBackendCopy({ jwtSecret }) {
   const pgPath = require.resolve('pg', { paths: [REAL_BACKEND] });
   require.cache[pgPath] = { id: pgPath, filename: pgPath, loaded: true, exports: fakePg };
 
-  // Deterministic, isolated environment. Real PG* settings are removed.
-  for (const key of Object.keys(process.env)) if (key.startsWith('PG')) delete process.env[key];
+  // Deterministic, isolated environment. Real PG* settings and every backend setting from the
+  // developer's shell are removed; the copy listens on loopback only (never reachable from the LAN).
+  const BACKEND_SETTINGS = ['HOST', 'CORS_ORIGINS', 'LEGACY_STUDENT_API', 'TEACHER_TOKEN_TTL', 'BCRYPT_COST',
+    'LOGIN_RATE_LIMIT_PER_ID', 'LOGIN_RATE_LIMIT_PER_IP', 'LOGIN_RATE_LIMIT_WINDOW_SECONDS'];
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('PG') || BACKEND_SETTINGS.includes(key)) delete process.env[key];
+  }
   const port = await findFreePort();
-  Object.assign(process.env, { PORT: String(port), JWT_SECRET: jwtSecret, TZ: 'UTC' });
+  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', JWT_SECRET: jwtSecret, TZ: 'UTC' });
 
   // Capture the HTTP server the app creates so it can be closed after the tests.
   const servers = [];
