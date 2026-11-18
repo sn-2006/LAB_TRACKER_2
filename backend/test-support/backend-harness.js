@@ -1,0 +1,107 @@
+'use strict';
+// Golden-master harness: runs a COPY of the backend in a temporary directory against a fake `pg`.
+// Safety guarantees (Phase 3, approval D-T1):
+//   - never reads backend/.env (the process changes into the temp copy, which has no .env)
+//   - never connects to PostgreSQL (`pg` is replaced by ./fake-pg.js)
+//   - file reads/writes of the backend (../sessions) land in <tmp>/sessions, never in the real
+//     sessions/ or lab_users/ directories
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const net = require('net');
+const { once } = require('events');
+const fakePg = require('./fake-pg');
+
+const REAL_BACKEND = path.resolve(__dirname, '..');
+const REAL_REPO = path.resolve(REAL_BACKEND, '..');
+const EXCLUDED = new Set(['node_modules', 'test', 'test-support', 'package-lock.json']);
+
+// HARNESS_SOURCE_DIR (optional) lets a reviewer prove the harness detects changes by pointing it at a
+// deliberately modified copy of the backend sources (mutation check). Default: the real backend.
+function copyBackendSources(destDir) {
+  const sourceDir = process.env.HARNESS_SOURCE_DIR ? path.resolve(process.env.HARNESS_SOURCE_DIR) : REAL_BACKEND;
+  for (const name of fs.readdirSync(sourceDir)) {
+    if (EXCLUDED.has(name) || name.startsWith('.env')) continue;
+    fs.cpSync(path.join(sourceDir, name), path.join(destDir, name), { recursive: true });
+  }
+}
+
+async function findFreePort() {
+  const srv = net.createServer();
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  const { port } = srv.address();
+  srv.close();
+  await once(srv, 'close');
+  return port;
+}
+
+function listFiles(dir, base = dir, skip = new Set()) {
+  const out = {};
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (skip.has(full)) continue;
+    if (entry.isDirectory()) Object.assign(out, listFiles(full, base, skip));
+    else out[path.relative(base, full).split(path.sep).join('/')] = fs.readFileSync(full, 'utf8');
+  }
+  return out;
+}
+
+async function startBackendCopy({ jwtSecret }) {
+  const tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-golden-')));
+  if (tmpRoot.startsWith(REAL_REPO)) throw new Error('Refusing to run: temp dir is inside the repository');
+  const backendDir = path.join(tmpRoot, 'backend');
+  const sessionsDir = path.join(tmpRoot, 'sessions');
+  fs.mkdirSync(backendDir);
+  fs.mkdirSync(sessionsDir);
+  copyBackendSources(backendDir);
+  fs.symlinkSync(path.join(REAL_BACKEND, 'node_modules'), path.join(backendDir, 'node_modules'), 'junction');
+
+  // Replace `pg` (resolved to the same real path the copied server.js will resolve to).
+  const pgPath = require.resolve('pg', { paths: [REAL_BACKEND] });
+  require.cache[pgPath] = { id: pgPath, filename: pgPath, loaded: true, exports: fakePg };
+
+  // Deterministic, isolated environment. Real PG* settings are removed.
+  for (const key of Object.keys(process.env)) if (key.startsWith('PG')) delete process.env[key];
+  const port = await findFreePort();
+  Object.assign(process.env, { PORT: String(port), JWT_SECRET: jwtSecret, TZ: 'UTC' });
+
+  // Capture the HTTP server the app creates so it can be closed after the tests.
+  const servers = [];
+  const originalListen = http.Server.prototype.listen;
+  http.Server.prototype.listen = function patchedListen(...args) {
+    servers.push(this);
+    return originalListen.apply(this, args);
+  };
+  const originalCwd = process.cwd();
+  const originalLog = console.log;
+  try {
+    process.chdir(backendDir); // dotenv reads <cwd>/.env -> none exists in the copy
+    console.log = () => {};    // silence startup banners
+    require(path.join(backendDir, 'server.js'));
+  } finally {
+    http.Server.prototype.listen = originalListen;
+    process.chdir(originalCwd);
+  }
+  if (!servers[0].listening) await once(servers[0], 'listening');
+  console.log = originalLog;
+
+  const skip = new Set([backendDir]);
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    tmpRoot,
+    sessionsDir,
+    fakePool: fakePg.FakePool,
+    snapshotFiles: () => listFiles(tmpRoot, tmpRoot, skip),
+    async close() {
+      for (const s of servers) {
+        s.closeAllConnections();
+        await new Promise((resolve) => s.close(resolve));
+      }
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    },
+  };
+}
+
+module.exports = { startBackendCopy };

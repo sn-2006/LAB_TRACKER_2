@@ -1,0 +1,1290 @@
+[
+  {
+    "name": "health ok",
+    "request": {
+      "method": "GET",
+      "path": "/api/health",
+      "auth": "none",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "status": "ok",
+      "db_time": "2020-01-01T10:00:00.000Z"
+    },
+    "queries": [
+      {
+        "text": "SELECT NOW()",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "health db error",
+    "request": {
+      "method": "GET",
+      "path": "/api/health",
+      "auth": "none",
+      "body": null
+    },
+    "status": 500,
+    "body": {
+      "status": "error",
+      "message": "connection refused"
+    },
+    "queries": [
+      {
+        "text": "SELECT NOW()",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "login missing fields",
+    "request": {
+      "method": "POST",
+      "path": "/api/login",
+      "auth": "none",
+      "body": {}
+    },
+    "status": 400,
+    "body": {
+      "error": "login_id and password required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "login unknown user",
+    "request": {
+      "method": "POST",
+      "path": "/api/login",
+      "auth": "none",
+      "body": {
+        "login_id": "nobody",
+        "password": "x"
+      }
+    },
+    "status": 401,
+    "body": {
+      "error": "Invalid credentials"
+    },
+    "queries": [
+      {
+        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "params": [
+          "nobody"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "login wrong password",
+    "request": {
+      "method": "POST",
+      "path": "/api/login",
+      "auth": "none",
+      "body": {
+        "login_id": "teacher.demo",
+        "password": "wrong"
+      }
+    },
+    "status": 401,
+    "body": {
+      "error": "Invalid credentials"
+    },
+    "queries": [
+      {
+        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "params": [
+          "teacher.demo"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "login success",
+    "request": {
+      "method": "POST",
+      "path": "/api/login",
+      "auth": "none",
+      "body": {
+        "login_id": "teacher.demo",
+        "password": "right-password"
+      }
+    },
+    "status": 200,
+    "body": {
+      "token": "<jwt signed with configured secret>",
+      "teacher": {
+        "login_id": "teacher.demo",
+        "name": "Demo Teacher"
+      },
+      "tokenClaims": {
+        "teacher_id": 1,
+        "login_id": "teacher.demo",
+        "name": "Demo Teacher"
+      }
+    },
+    "queries": [
+      {
+        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "params": [
+          "teacher.demo"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "login db error",
+    "request": {
+      "method": "POST",
+      "path": "/api/login",
+      "auth": "none",
+      "body": {
+        "login_id": "teacher.demo",
+        "password": "x"
+      }
+    },
+    "status": 500,
+    "body": {
+      "error": "Database error"
+    },
+    "queries": [
+      {
+        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "params": [
+          "teacher.demo"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "login malformed json",
+    "request": {
+      "method": "POST",
+      "path": "/api/login",
+      "auth": "none",
+      "body": null
+    },
+    "status": 400,
+    "body": {
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": [
+      [
+        "error",
+        "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      ]
+    ]
+  },
+  {
+    "name": "me without token",
+    "request": {
+      "method": "GET",
+      "path": "/api/me",
+      "auth": "none",
+      "body": null
+    },
+    "status": 401,
+    "body": {
+      "error": "Unauthorized"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "me invalid token",
+    "request": {
+      "method": "GET",
+      "path": "/api/me",
+      "auth": "invalid",
+      "body": null
+    },
+    "status": 401,
+    "body": {
+      "error": "Invalid or expired token"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "me valid token",
+    "request": {
+      "method": "GET",
+      "path": "/api/me",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "teacher": {
+        "teacher_id": 1,
+        "login_id": "teacher.demo",
+        "name": "Demo Teacher"
+      }
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "active-sessions without token",
+    "request": {
+      "method": "GET",
+      "path": "/api/active-sessions",
+      "auth": "none",
+      "body": null
+    },
+    "status": 401,
+    "body": {
+      "error": "Unauthorized"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "active-sessions with log files",
+    "request": {
+      "method": "GET",
+      "path": "/api/active-sessions",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": [
+      {
+        "usn": "1XX24CS901",
+        "name": "Demo Student One",
+        "session_id": 101,
+        "login_time": "2026-01-05T09:15:00.000Z",
+        "terminal": "\"pwd\"\n\"ls\"\n",
+        "files": "CREATED: /w/main.c\n----- CONTENT START -----\nint main(){}\n----- CONTENT END -----\n"
+      },
+      {
+        "usn": "1XX24CS902",
+        "name": "Demo Student Two",
+        "session_id": 102,
+        "login_time": "2026-01-05T09:15:00.000Z",
+        "terminal": "",
+        "files": ""
+      }
+    ],
+    "queries": [
+      {
+        "text": "SELECT DISTINCT ON (s.usn) s.usn, s.name, sls.student_lab_id AS session_id, sls.login_time FROM student_lab_sessions sls JOIN students s ON s.usn = sls.usn WHERE sls.logout_time IS NULL ORDER BY s.usn, sls.login_time DESC;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": [
+      [
+        "log",
+        "Reading: <TMP>/sessions/101_commands.log <TMP>/sessions/101.log"
+      ],
+      [
+        "log",
+        "Reading: <TMP>/sessions/102_commands.log <TMP>/sessions/102.log"
+      ]
+    ]
+  },
+  {
+    "name": "active-sessions db error",
+    "request": {
+      "method": "GET",
+      "path": "/api/active-sessions",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 500,
+    "body": {
+      "error": "Database query failed"
+    },
+    "queries": [
+      {
+        "text": "SELECT DISTINCT ON (s.usn) s.usn, s.name, sls.student_lab_id AS session_id, sls.login_time FROM student_lab_sessions sls JOIN students s ON s.usn = sls.usn WHERE sls.logout_time IS NULL ORDER BY s.usn, sls.login_time DESC;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "lab/start missing lab_id",
+    "request": {
+      "method": "POST",
+      "path": "/api/lab/start",
+      "auth": "valid",
+      "body": {}
+    },
+    "status": 400,
+    "body": {
+      "error": "lab_id required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "lab/start ok",
+    "request": {
+      "method": "POST",
+      "path": "/api/lab/start",
+      "auth": "valid",
+      "body": {
+        "lab_id": 1
+      }
+    },
+    "status": 200,
+    "body": {
+      "message": "Lab started",
+      "lab": {
+        "lab_id": 1,
+        "is_active": true
+      }
+    },
+    "queries": [
+      {
+        "text": "UPDATE lab_sessions SET is_active = TRUE WHERE lab_id = $1 RETURNING *;",
+        "params": [
+          1
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "lab/start db error",
+    "request": {
+      "method": "POST",
+      "path": "/api/lab/start",
+      "auth": "valid",
+      "body": {
+        "lab_id": 1
+      }
+    },
+    "status": 500,
+    "body": {
+      "error": "Database update failed"
+    },
+    "queries": [
+      {
+        "text": "UPDATE lab_sessions SET is_active = TRUE WHERE lab_id = $1 RETURNING *;",
+        "params": [
+          1
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "lab/stop ok",
+    "request": {
+      "method": "POST",
+      "path": "/api/lab/stop",
+      "auth": "valid",
+      "body": {
+        "lab_id": 1
+      }
+    },
+    "status": 200,
+    "body": {
+      "message": "Lab stopped",
+      "lab": {
+        "lab_id": 1,
+        "is_active": false
+      }
+    },
+    "queries": [
+      {
+        "text": "UPDATE lab_sessions SET is_active = FALSE WHERE lab_id = $1 RETURNING *;",
+        "params": [
+          1
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "time-adjustment missing params",
+    "request": {
+      "method": "POST",
+      "path": "/api/time-adjustment",
+      "auth": "valid",
+      "body": {
+        "usn": "1XX24CS901"
+      }
+    },
+    "status": 400,
+    "body": {
+      "error": "Missing required parameters"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "time-adjustment ok",
+    "request": {
+      "method": "POST",
+      "path": "/api/time-adjustment",
+      "auth": "valid",
+      "body": {
+        "usn": "1XX24CS901",
+        "lab_id": 1,
+        "reason": "test"
+      }
+    },
+    "status": 200,
+    "body": {
+      "message": "Time adjustment applied",
+      "adjustment": {
+        "adjustment_id": 1
+      }
+    },
+    "queries": [
+      {
+        "text": "INSERT INTO time_adjustments (usn, lab_id, new_start_time, new_end_time, reason) VALUES ($1, $2, $3, $4, $5) RETURNING *;",
+        "params": [
+          "1XX24CS901",
+          1,
+          null,
+          null,
+          "test"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-lab without token",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-lab",
+      "auth": "none",
+      "body": {
+        "duration": 60
+      }
+    },
+    "status": 401,
+    "body": {
+      "error": "Unauthorized"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-lab missing duration",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-lab",
+      "auth": "valid",
+      "body": {}
+    },
+    "status": 400,
+    "body": {
+      "error": "duration (in minutes) required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-lab now",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-lab",
+      "auth": "valid",
+      "body": {
+        "duration": 60
+      }
+    },
+    "status": 200,
+    "body": {
+      "message": "Lab session started",
+      "session": {
+        "lab_session_id": 5,
+        "lab_id": 1,
+        "start_time": "2020-01-01T10:00:00.000Z",
+        "end_time": "2020-01-01T11:00:00.000Z",
+        "is_active": true
+      },
+      "status": "active"
+    },
+    "queries": [
+      {
+        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, NOW(), NOW() + $1::INTERVAL, TRUE) RETURNING *;",
+        "params": [
+          "60 minutes"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-lab scheduled",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-lab",
+      "auth": "valid",
+      "body": {
+        "duration": 30,
+        "scheduled_start": "2099-01-01T10:00:00.000Z"
+      }
+    },
+    "status": 200,
+    "body": {
+      "message": "Lab session scheduled",
+      "session": {
+        "lab_session_id": 6,
+        "lab_id": 1,
+        "start_time": "2099-01-01T10:00:00.000Z",
+        "end_time": "2099-01-01T10:30:00.000Z",
+        "is_active": true
+      },
+      "status": "scheduled"
+    },
+    "queries": [
+      {
+        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, '2099-01-01T10:00:00.000Z'::TIMESTAMPTZ, '2099-01-01T10:00:00.000Z'::TIMESTAMPTZ + $1::INTERVAL, TRUE) RETURNING *;",
+        "params": [
+          "30 minutes"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-lab invalid scheduled_start",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-lab",
+      "auth": "valid",
+      "body": {
+        "duration": 30,
+        "scheduled_start": "not-a-date"
+      }
+    },
+    "status": 500,
+    "body": {
+      "error": "Failed to schedule lab session",
+      "details": "Invalid time value"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-lab db error",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-lab",
+      "auth": "valid",
+      "body": {
+        "duration": 60
+      }
+    },
+    "status": 500,
+    "body": {
+      "error": "Failed to schedule lab session",
+      "details": "db down"
+    },
+    "queries": [
+      {
+        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, NOW(), NOW() + $1::INTERVAL, TRUE) RETURNING *;",
+        "params": [
+          "60 minutes"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "end-lab with session",
+    "request": {
+      "method": "POST",
+      "path": "/api/end-lab",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "message": "Lab session ended",
+      "session": {
+        "lab_session_id": 5,
+        "lab_id": 1,
+        "start_time": "2020-01-01T10:00:00.000Z",
+        "end_time": "2020-01-01T11:00:00.000Z",
+        "is_active": true
+      }
+    },
+    "queries": [
+      {
+        "text": "UPDATE active_lab_sessions SET is_active = FALSE, end_time = NOW() WHERE is_active = TRUE AND end_time > NOW() RETURNING *;",
+        "params": null
+      },
+      {
+        "text": "UPDATE student_lab_sessions SET logout_time = NOW() WHERE logout_time IS NULL;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "end-lab nothing to end",
+    "request": {
+      "method": "POST",
+      "path": "/api/end-lab",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "message": "Lab session ended",
+      "session": null
+    },
+    "queries": [
+      {
+        "text": "UPDATE active_lab_sessions SET is_active = FALSE, end_time = NOW() WHERE is_active = TRUE AND end_time > NOW() RETURNING *;",
+        "params": null
+      },
+      {
+        "text": "UPDATE student_lab_sessions SET logout_time = NOW() WHERE logout_time IS NULL;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "end-lab db error",
+    "request": {
+      "method": "POST",
+      "path": "/api/end-lab",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 500,
+    "body": {
+      "error": "Failed to end lab session"
+    },
+    "queries": [
+      {
+        "text": "UPDATE active_lab_sessions SET is_active = FALSE, end_time = NOW() WHERE is_active = TRUE AND end_time > NOW() RETURNING *;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "current-lab active",
+    "request": {
+      "method": "GET",
+      "path": "/api/current-lab",
+      "auth": "none",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "lab_session_id": 5,
+      "lab_id": 1,
+      "start_time": "2020-01-01T10:00:00.000Z",
+      "end_time": "2020-01-01T11:00:00.000Z",
+      "is_active": true
+    },
+    "queries": [
+      {
+        "text": "SELECT * FROM active_lab_sessions WHERE is_active = TRUE AND NOW() >= start_time AND NOW() <= end_time ORDER BY lab_session_id DESC LIMIT 1;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "current-lab none",
+    "request": {
+      "method": "GET",
+      "path": "/api/current-lab",
+      "auth": "none",
+      "body": null
+    },
+    "status": 200,
+    "body": null,
+    "queries": [
+      {
+        "text": "SELECT * FROM active_lab_sessions WHERE is_active = TRUE AND NOW() >= start_time AND NOW() <= end_time ORDER BY lab_session_id DESC LIMIT 1;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "current-lab db error",
+    "request": {
+      "method": "GET",
+      "path": "/api/current-lab",
+      "auth": "none",
+      "body": null
+    },
+    "status": 500,
+    "body": {
+      "error": "Failed to fetch current lab session"
+    },
+    "queries": [
+      {
+        "text": "SELECT * FROM active_lab_sessions WHERE is_active = TRUE AND NOW() >= start_time AND NOW() <= end_time ORDER BY lab_session_id DESC LIMIT 1;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "next-lab without token",
+    "request": {
+      "method": "GET",
+      "path": "/api/next-lab",
+      "auth": "none",
+      "body": null
+    },
+    "status": 401,
+    "body": {
+      "error": "Unauthorized"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "next-lab scheduled",
+    "request": {
+      "method": "GET",
+      "path": "/api/next-lab",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "lab_session_id": 6,
+      "lab_id": 1,
+      "start_time": "2099-01-01T10:00:00.000Z",
+      "end_time": "2099-01-01T10:30:00.000Z",
+      "is_active": true
+    },
+    "queries": [
+      {
+        "text": "SELECT * FROM active_lab_sessions WHERE is_active = TRUE AND start_time > NOW() ORDER BY start_time ASC LIMIT 1;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "next-lab none",
+    "request": {
+      "method": "GET",
+      "path": "/api/next-lab",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": null,
+    "queries": [
+      {
+        "text": "SELECT * FROM active_lab_sessions WHERE is_active = TRUE AND start_time > NOW() ORDER BY start_time ASC LIMIT 1;",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "attendance rows",
+    "request": {
+      "method": "GET",
+      "path": "/api/attendance",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 200,
+    "body": [
+      {
+        "usn": "1XX24CS901",
+        "name": "Demo Student One"
+      }
+    ],
+    "queries": [
+      {
+        "text": "SELECT DISTINCT s.usn, st.name FROM student_lab_sessions s JOIN students st ON s.usn = st.usn JOIN active_lab_sessions l ON l.lab_session_id = ( SELECT lab_session_id FROM active_lab_sessions ORDER BY lab_session_id DESC LIMIT 1 ) WHERE s.login_time <= l.end_time AND (s.logout_time >= l.end_time OR s.logout_time IS NULL);",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "attendance db error",
+    "request": {
+      "method": "GET",
+      "path": "/api/attendance",
+      "auth": "valid",
+      "body": null
+    },
+    "status": 500,
+    "body": {
+      "error": "Failed to fetch attendance",
+      "details": "db down"
+    },
+    "queries": [
+      {
+        "text": "SELECT DISTINCT s.usn, st.name FROM student_lab_sessions s JOIN students st ON s.usn = st.usn JOIN active_lab_sessions l ON l.lab_session_id = ( SELECT lab_session_id FROM active_lab_sessions ORDER BY lab_session_id DESC LIMIT 1 ) WHERE s.login_time <= l.end_time AND (s.logout_time >= l.end_time OR s.logout_time IS NULL);",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-session missing login_id",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-session",
+      "auth": "none",
+      "body": {}
+    },
+    "status": 400,
+    "body": {
+      "error": "login_id required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-session unknown student",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-session",
+      "auth": "none",
+      "body": {
+        "login_id": "ghost"
+      }
+    },
+    "status": 404,
+    "body": {
+      "error": "User not registered! (ghost)"
+    },
+    "queries": [
+      {
+        "text": "SELECT usn FROM students WHERE login_id = $1",
+        "params": [
+          "ghost"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-session no active lab",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-session",
+      "auth": "none",
+      "body": {
+        "login_id": "demo_student1"
+      }
+    },
+    "status": 403,
+    "body": {
+      "error": "Lab session not active"
+    },
+    "queries": [
+      {
+        "text": "SELECT usn FROM students WHERE login_id = $1",
+        "params": [
+          "demo_student1"
+        ]
+      },
+      {
+        "text": "SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE",
+        "params": null
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-session duplicate",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-session",
+      "auth": "none",
+      "body": {
+        "login_id": "demo_student1"
+      }
+    },
+    "status": 409,
+    "body": {
+      "error": "Session already active"
+    },
+    "queries": [
+      {
+        "text": "SELECT usn FROM students WHERE login_id = $1",
+        "params": [
+          "demo_student1"
+        ]
+      },
+      {
+        "text": "SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE",
+        "params": null
+      },
+      {
+        "text": "SELECT student_lab_id FROM student_lab_sessions WHERE usn = $1 AND logout_time IS NULL",
+        "params": [
+          "1XX24CS901"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-session success",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-session",
+      "auth": "none",
+      "body": {
+        "login_id": "demo_student1"
+      }
+    },
+    "status": 200,
+    "body": {
+      "session_id": 8
+    },
+    "queries": [
+      {
+        "text": "SELECT usn FROM students WHERE login_id = $1",
+        "params": [
+          "demo_student1"
+        ]
+      },
+      {
+        "text": "SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE",
+        "params": null
+      },
+      {
+        "text": "SELECT student_lab_id FROM student_lab_sessions WHERE usn = $1 AND logout_time IS NULL",
+        "params": [
+          "1XX24CS901"
+        ]
+      },
+      {
+        "text": "INSERT INTO student_lab_sessions (usn, lab_id, login_time) VALUES ($1, 1, NOW()) RETURNING student_lab_id;",
+        "params": [
+          "1XX24CS901"
+        ]
+      },
+      {
+        "text": "UPDATE student_lab_sessions SET session_log_file_path = $1 WHERE student_lab_id = $2",
+        "params": [
+          "<TMP>/sessions/8.log",
+          8
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "start-session db error",
+    "request": {
+      "method": "POST",
+      "path": "/api/start-session",
+      "auth": "none",
+      "body": {
+        "login_id": "demo_student1"
+      }
+    },
+    "status": 500,
+    "body": {
+      "error": "Database error",
+      "details": "db down"
+    },
+    "queries": [
+      {
+        "text": "SELECT usn FROM students WHERE login_id = $1",
+        "params": [
+          "demo_student1"
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "end-session missing id",
+    "request": {
+      "method": "POST",
+      "path": "/api/end-session",
+      "auth": "none",
+      "body": {}
+    },
+    "status": 400,
+    "body": {
+      "error": "session_id required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "end-session ok",
+    "request": {
+      "method": "POST",
+      "path": "/api/end-session",
+      "auth": "none",
+      "body": {
+        "session_id": 8
+      }
+    },
+    "status": 200,
+    "body": {
+      "success": true
+    },
+    "queries": [
+      {
+        "text": "UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1",
+        "params": [
+          8
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "end-session db error",
+    "request": {
+      "method": "POST",
+      "path": "/api/end-session",
+      "auth": "none",
+      "body": {
+        "session_id": 8
+      }
+    },
+    "status": 500,
+    "body": {
+      "error": "Database error"
+    },
+    "queries": [
+      {
+        "text": "UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1",
+        "params": [
+          8
+        ]
+      }
+    ],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "log-command missing fields",
+    "request": {
+      "method": "POST",
+      "path": "/api/log-command",
+      "auth": "none",
+      "body": {
+        "session_id": 8
+      }
+    },
+    "status": 400,
+    "body": {
+      "error": "session_id and command required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "log-command ok",
+    "request": {
+      "method": "POST",
+      "path": "/api/log-command",
+      "auth": "none",
+      "body": {
+        "session_id": 8,
+        "command": "gcc main.c -o main"
+      }
+    },
+    "status": 200,
+    "body": {
+      "success": true
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {
+      "sessions/8_commands.log": "gcc main.c -o main\n"
+    },
+    "console": []
+  },
+  {
+    "name": "log-command traversal probe (temp copy only, documents TD-03)",
+    "request": {
+      "method": "POST",
+      "path": "/api/log-command",
+      "auth": "none",
+      "body": {
+        "session_id": "../probe",
+        "command": "x"
+      }
+    },
+    "status": 200,
+    "body": {
+      "success": true
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {
+      "probe_commands.log": "x\n"
+    },
+    "console": []
+  },
+  {
+    "name": "log-file missing fields",
+    "request": {
+      "method": "POST",
+      "path": "/api/log-file",
+      "auth": "none",
+      "body": {
+        "content": "x"
+      }
+    },
+    "status": 400,
+    "body": {
+      "error": "session_id and content required"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  },
+  {
+    "name": "log-file ok",
+    "request": {
+      "method": "POST",
+      "path": "/api/log-file",
+      "auth": "none",
+      "body": {
+        "session_id": 8,
+        "content": "MODIFIED: /w/main.c"
+      }
+    },
+    "status": 200,
+    "body": {
+      "success": true
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {
+      "sessions/8.log": "MODIFIED: /w/main.c\n"
+    },
+    "console": []
+  },
+  {
+    "name": "unknown route",
+    "request": {
+      "method": "GET",
+      "path": "/api/does-not-exist",
+      "auth": "none",
+      "body": null
+    },
+    "status": 404,
+    "body": {
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+    },
+    "queries": [],
+    "unusedScriptedResults": 0,
+    "fileChanges": {},
+    "console": []
+  }
+]
