@@ -13,7 +13,9 @@
     "test:db": "node test-support/run-db-tests.js",
     "migrate": "node scripts/migrate.js",
     "hash-teacher-passwords": "node scripts/hash-teacher-passwords.js",
-    "set-password": "node scripts/set-password.js"
+    "set-password": "node scripts/set-password.js",
+    "db-backup": "node scripts/db-backup.js",
+    "db-rehearsal": "node scripts/db-rehearsal.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
