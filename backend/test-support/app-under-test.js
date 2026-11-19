@@ -35,7 +35,8 @@ function captureLogger() {
   return { entries, logger: { info: make('info'), warn: make('warn'), error: make('error') } };
 }
 
-async function startApp(env = {}) {
+// `options.now` (optional): fake clock for the rate limiter.
+async function startApp(env = {}, options = {}) {
   // Exclusive temp root per app: <root>/sessions is the log directory, so tests can assert that
   // nothing was created anywhere else under <root>.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-app-'));
@@ -44,7 +45,7 @@ async function startApp(env = {}) {
   const config = { ...parseConfig({ JWT_SECRET: TEST_SECRET, HOST: '127.0.0.1', ...env }), sessionsDir };
   const pool = new ScriptedPool();
   const { entries, logger } = captureLogger();
-  const app = createApp({ pool, config, logger });
+  const app = createApp({ pool, config, logger, ...(options.now ? { now: options.now } : {}) });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const baseUrl = `http://127.0.0.1:${server.address().port}`;

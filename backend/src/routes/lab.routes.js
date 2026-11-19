@@ -11,7 +11,8 @@ const v = require('../validation/validators');
 // Input sanity bound for a single lab (24 h). The business limit MAX_LAB_MINUTES (FR-LM-03) is Phase 6.
 const MAX_DURATION_MINUTES = 1440;
 
-function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth }) {
+// P4-8 (SEC-13): lab start and end are logged with the acting teacher's ID.
+function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger }) {
   /**
    * POST /api/lab/start
    * Ensure a lab session is marked active
@@ -76,6 +77,9 @@ function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdju
       const minutes = v.positiveInteger(duration, 'duration', { max: MAX_DURATION_MINUTES });
       const scheduledStart = v.optionalIsoDateTime(scheduled_start, 'scheduled_start');
       const { session, status } = await labSessionService.startOrSchedule({ duration: minutes, scheduledStart });
+      logger.info('lab.start', {
+        teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, status, correlation_id: req.correlationId,
+      });
       res.json({ message: status === 'active' ? 'Lab session started' : 'Lab session scheduled', session, status });
     } catch (error) {
       next(toAppError(error, 'Failed to schedule lab session'));
@@ -89,6 +93,9 @@ function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdju
   app.post('/api/end-lab', requireAuth, async (req, res, next) => {
     try {
       const session = await labSessionService.endCurrent();
+      logger.info('lab.end', {
+        teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, correlation_id: req.correlationId,
+      });
       res.json({ message: 'Lab session ended', session });
     } catch (error) {
       next(toAppError(error, 'Failed to end lab session'));

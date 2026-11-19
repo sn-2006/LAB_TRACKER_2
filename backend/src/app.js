@@ -16,6 +16,7 @@ const { SessionLogFiles } = require('./utils/session-log-files');
 
 const { TokenService } = require('./services/token.service');
 const { BcryptPasswordHasher } = require('./security/password-hasher');
+const { LoginRateLimiter } = require('./security/login-rate-limiter');
 const { AuthService } = require('./services/auth.service');
 const { LabSessionService } = require('./services/lab-session.service');
 const { MonitoringQueryService } = require('./services/monitoring-query.service');
@@ -37,7 +38,8 @@ const { registerLegacyStudentRoutes } = require('./routes/legacy-student.routes'
 // Maximum JSON request body (SEC-10). Same value as the Express default, now explicit.
 const JSON_BODY_LIMIT = '100kb';
 
-function createApp({ pool, config, logger = createLogger() }) {
+// `now` (optional) is the clock for time-based security state (rate limiter); tests inject a fake one.
+function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   // --- data access ---
   const teacherRepo = new TeacherRepository({ pool });
   const studentRepo = new StudentRepository({ pool });
@@ -71,10 +73,12 @@ function createApp({ pool, config, logger = createLogger() }) {
 
   const requireAuth = createRequireAuth(tokenService);
 
-  registerAuthRoutes(app, { authService, requireAuth });
+  // P4-8 (SEC-08, D6): one limiter per process for teacher logins.
+  const loginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
+  registerAuthRoutes(app, { authService, requireAuth, loginRateLimiter, logger });
   registerHealthRoutes(app, { healthRepo });
   registerMonitoringRoutes(app, { monitoringQueryService, requireAuth });
-  registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth });
+  registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger });
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
   // P4-4 (C4, FR-LG-01, D8): legacy student endpoints exist only when explicitly enabled.
   if (config.legacyStudentApi === true) {
