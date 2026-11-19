@@ -15,6 +15,7 @@ const { TimeAdjustmentRepository } = require('./repositories/time-adjustment.rep
 const { SessionLogFiles } = require('./utils/session-log-files');
 
 const { TokenService } = require('./services/token.service');
+const { BcryptPasswordHasher } = require('./security/password-hasher');
 const { AuthService } = require('./services/auth.service');
 const { LabSessionService } = require('./services/lab-session.service');
 const { MonitoringQueryService } = require('./services/monitoring-query.service');
@@ -50,7 +51,8 @@ function createApp({ pool, config, logger = createLogger() }) {
 
   // --- services ---
   const tokenService = new TokenService({ secret: config.jwtSecret });
-  const authService = new AuthService({ teacherRepo, tokenService });
+  const passwordHasher = new BcryptPasswordHasher({ cost: config.bcryptCost });
+  const authService = new AuthService({ teacherRepo, tokenService, passwordHasher });
   const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo });
   const monitoringQueryService = new MonitoringQueryService({ studentSessionRepo, logFiles });
   const attendanceService = new AttendanceService({ attendanceRepo });

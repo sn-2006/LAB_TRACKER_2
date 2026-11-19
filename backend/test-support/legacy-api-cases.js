@@ -7,7 +7,9 @@ const FUTURE = new Date('2099-01-01T10:00:00.000Z');
 const FUTURE_END = new Date('2099-01-01T10:30:00.000Z');
 const LOGIN_TIME = new Date('2026-01-05T09:15:00.000Z');
 
-const teacherRow = { teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', password: 'right-password' };
+// P4-6: the repository reads only the bcrypt hash. This is a hash (cost 10) of the fictional test
+// password 'right-password' used by the 'login success' case; it protects nothing real.
+const teacherRow = { teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', password_hash: '$2b$10$TvPyFNKVzxygViqJbEq0p..L9cq19kHwej90v2JUgC7BzK84QRUmy' };
 const activeLab = { lab_session_id: 5, lab_id: 1, start_time: PAST, end_time: PAST_END, is_active: true };
 const scheduledLab = { lab_session_id: 6, lab_id: 1, start_time: FUTURE, end_time: FUTURE_END, is_active: true };
 const studentFound = { rows: [{ usn: '1XX24CS901' }], rowCount: 1 };
