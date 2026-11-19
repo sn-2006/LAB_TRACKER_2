@@ -28,6 +28,7 @@ test('defaults keep the Phase 3 behaviour', () => {
   assert.equal(c.host, '0.0.0.0');
   assert.deepEqual([...c.corsOrigins], ['http://localhost:5173']);
   assert.equal(c.legacyStudentApi, false);
+  assert.equal(c.accessLog, true);
   assert.equal(c.teacherTokenTtlSeconds, 12 * 3600);
   assert.equal(c.bcryptCost, 10);
   assert.deepEqual({ ...c.loginRateLimit }, { perLoginId: 5, perIp: 100, windowSeconds: 300 });
@@ -78,6 +79,11 @@ test('LEGACY_STUDENT_API is false by default and parses true/false only', () => 
   assert.equal(parseConfig(base({ LEGACY_STUDENT_API: 'false' })).legacyStudentApi, false);
   assert.equal(parseConfig(base({ LEGACY_STUDENT_API: 'TRUE', HOST: '127.0.0.1' })).legacyStudentApi, true);
   assert.equal(problemsOf(base({ LEGACY_STUDENT_API: 'yes', HOST: '127.0.0.1' })).length, 1);
+});
+
+test('ACCESS_LOG parses true/false only', () => {
+  assert.equal(parseConfig(base({ ACCESS_LOG: 'false' })).accessLog, false);
+  assert.equal(problemsOf(base({ ACCESS_LOG: 'off' })).length, 1);
 });
 
 test('LEGACY_STUDENT_API=true is refused unless HOST is loopback (D8)', () => {

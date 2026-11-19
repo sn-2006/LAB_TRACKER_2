@@ -1,15 +1,16 @@
 'use strict';
 // Health check route. Calls HealthRepository directly (documented exception: no business logic).
-// KNOWN DEFECT (S7): internal error message returned to the client; Phase 4.
+// P4-2 (FR-AD-04, SEC-09): a database failure returns 503 DB_UNAVAILABLE without internal text.
+const { AppError } = require('../http/app-error');
 
 function registerHealthRoutes(app, { healthRepo }) {
   // Helper to check DB connection
-  app.get('/api/health', async (req, res) => {
+  app.get('/api/health', async (req, res, next) => {
     try {
       const dbTime = await healthRepo.now();
       res.json({ status: 'ok', db_time: dbTime });
     } catch (error) {
-      res.status(500).json({ status: 'error', message: error.message });
+      next(new AppError(503, 'DB_UNAVAILABLE', 'Database unavailable', { cause: error, extraBody: { status: 'error' } }));
     }
   });
 }

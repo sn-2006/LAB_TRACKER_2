@@ -3,7 +3,10 @@
 // Proves that structural refactoring does not change API behaviour: status codes, response bodies,
 // SQL sent to the database (via a fake pool), file effects and console output must stay identical.
 //   npm test                    -> compare with golden/legacy-api.json
-//   npm run test:update-golden  -> re-record (only when a behaviour change is INTENDED and reviewed)
+//   npm run test:update-golden  -> record a CANDIDATE (golden/legacy-api.candidate.json); the approved
+//                                  golden file is never overwritten here (Phase 4 decision D10)
+//   npm run golden:diff         -> per-case differences golden vs candidate, for review
+//   npm run golden:promote -- --approved   -> replace the golden file, only after approval
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -11,10 +14,17 @@ const path = require('path');
 const jwt = require('jsonwebtoken');
 const { startBackendCopy } = require('../../test-support/backend-harness');
 const cases = require('../../test-support/legacy-api-cases');
+const { GOLDEN_FILE, CANDIDATE_FILE } = require('../../test-support/golden-files');
 
 const TEST_SECRET = 'characterisation-test-secret-not-a-real-secret-abcdefghijkl';
-const GOLDEN = path.join(__dirname, 'golden', 'legacy-api.json');
+// GOLDEN_PATH (optional) compares against another recording, e.g. to confirm a candidate reproduces.
+const GOLDEN = process.env.GOLDEN_PATH ? path.resolve(process.env.GOLDEN_PATH) : GOLDEN_FILE;
 const UPDATE = process.env.UPDATE_GOLDEN === '1';
+
+// Run-specific values are replaced by placeholders: random correlation IDs (P4-2) and the
+// timestamp of structured log lines.
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const LOG_TIME_RE = /"time":"[^"]*"/g;
 
 let h;
 before(async () => { h = await startBackendCopy({ jwtSecret: TEST_SECRET }); });
@@ -24,7 +34,7 @@ function normalise(value, tmpRoot) {
   const variants = [tmpRoot, tmpRoot.split(path.sep).join('/')];
   const walk = (v) => {
     if (typeof v === 'string') {
-      let s = v;
+      let s = v.replace(UUID_RE, '<UUID>').replace(LOG_TIME_RE, '"time":"<TIME>"');
       for (const t of variants) s = s.split(t).join('<TMP>');
       return s.includes('<TMP>') ? s.replace(/\\/g, '/') : s;
     }
@@ -105,12 +115,11 @@ test('legacy API behaviour matches the golden master', async (t) => {
   for (const c of cases) recordings.push(await runCase(c));
 
   if (UPDATE) {
-    fs.mkdirSync(path.dirname(GOLDEN), { recursive: true });
-    fs.writeFileSync(GOLDEN, JSON.stringify(recordings, null, 2) + '\n');
-    t.diagnostic(`golden master written: ${recordings.length} cases`);
+    fs.writeFileSync(CANDIDATE_FILE, JSON.stringify(recordings, null, 2) + '\n');
+    t.diagnostic(`candidate written (${recordings.length} cases): review with \`npm run golden:diff\``);
     return;
   }
-  assert.ok(fs.existsSync(GOLDEN), 'golden master missing: run `npm run test:update-golden` on the reviewed baseline');
+  assert.ok(fs.existsSync(GOLDEN), `golden master missing: ${GOLDEN}`);
   const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
   assert.equal(recordings.length, golden.length, 'number of cases changed');
   for (let i = 0; i < golden.length; i++) {

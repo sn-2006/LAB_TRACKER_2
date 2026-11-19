@@ -30,10 +30,12 @@
       "auth": "none",
       "body": null
     },
-    "status": 500,
+    "status": 503,
     "body": {
       "status": "error",
-      "message": "connection refused"
+      "error": "Database unavailable",
+      "code": "DB_UNAVAILABLE",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -43,7 +45,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"GET\",\"path\":\"/api/health\",\"status\":503,\"code\":\"DB_UNAVAILABLE\",\"error_name\":\"Error\",\"error_message\":\"connection refused\"}"
+      ]
+    ]
   },
   {
     "name": "login missing fields",
@@ -55,7 +62,9 @@
     },
     "status": 400,
     "body": {
-      "error": "login_id and password required"
+      "error": "login_id and password required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -75,7 +84,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Invalid credentials"
+      "error": "Invalid credentials",
+      "code": "INVALID_CREDENTIALS",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -102,7 +113,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Invalid credentials"
+      "error": "Invalid credentials",
+      "code": "INVALID_CREDENTIALS",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -165,7 +178,9 @@
     },
     "status": 500,
     "body": {
-      "error": "Database error"
+      "error": "Database error",
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -177,7 +192,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/login\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "login malformed json",
@@ -189,17 +209,14 @@
     },
     "status": 400,
     "body": {
-      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+      "error": "Malformed JSON body",
+      "code": "MALFORMED_JSON",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": [
-      [
-        "error",
-        "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
-      ]
-    ]
+    "console": []
   },
   {
     "name": "me without token",
@@ -211,7 +228,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Unauthorized"
+      "error": "Unauthorized",
+      "code": "UNAUTHORIZED",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -228,7 +247,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Invalid or expired token"
+      "error": "Invalid or expired token",
+      "code": "INVALID_TOKEN",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -266,7 +287,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Unauthorized"
+      "error": "Unauthorized",
+      "code": "UNAUTHORIZED",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -329,7 +352,9 @@
     },
     "status": 500,
     "body": {
-      "error": "Database query failed"
+      "error": "Database query failed",
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -339,7 +364,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"GET\",\"path\":\"/api/active-sessions\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "lab/start missing lab_id",
@@ -351,7 +381,9 @@
     },
     "status": 400,
     "body": {
-      "error": "lab_id required"
+      "error": "lab_id required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -400,7 +432,9 @@
     },
     "status": 500,
     "body": {
-      "error": "Database update failed"
+      "error": "Database update failed",
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -412,7 +446,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/lab/start\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "lab/stop ok",
@@ -456,7 +495,9 @@
     },
     "status": 400,
     "body": {
-      "error": "Missing required parameters"
+      "error": "Missing required parameters",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -510,7 +551,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Unauthorized"
+      "error": "Unauthorized",
+      "code": "UNAUTHORIZED",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -527,7 +570,9 @@
     },
     "status": 400,
     "body": {
-      "error": "duration (in minutes) required"
+      "error": "duration (in minutes) required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -617,12 +662,18 @@
     "status": 500,
     "body": {
       "error": "Failed to schedule lab session",
-      "details": "Invalid time value"
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/start-lab\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"RangeError\",\"error_message\":\"Invalid time value\"}"
+      ]
+    ]
   },
   {
     "name": "start-lab db error",
@@ -637,7 +688,8 @@
     "status": 500,
     "body": {
       "error": "Failed to schedule lab session",
-      "details": "db down"
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -649,7 +701,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/start-lab\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "end-lab with session",
@@ -721,7 +778,9 @@
     },
     "status": 500,
     "body": {
-      "error": "Failed to end lab session"
+      "error": "Failed to end lab session",
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -731,7 +790,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/end-lab\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "current-lab active",
@@ -789,7 +853,9 @@
     },
     "status": 500,
     "body": {
-      "error": "Failed to fetch current lab session"
+      "error": "Failed to fetch current lab session",
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -799,7 +865,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"GET\",\"path\":\"/api/current-lab\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "next-lab without token",
@@ -811,7 +882,9 @@
     },
     "status": 401,
     "body": {
-      "error": "Unauthorized"
+      "error": "Unauthorized",
+      "code": "UNAUTHORIZED",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -900,7 +973,8 @@
     "status": 500,
     "body": {
       "error": "Failed to fetch attendance",
-      "details": "db down"
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -910,7 +984,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"GET\",\"path\":\"/api/attendance\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "start-session missing login_id",
@@ -922,7 +1001,9 @@
     },
     "status": 400,
     "body": {
-      "error": "login_id required"
+      "error": "login_id required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -941,7 +1022,9 @@
     },
     "status": 404,
     "body": {
-      "error": "User not registered! (ghost)"
+      "error": "User not registered! (ghost)",
+      "code": "NOT_REGISTERED",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -967,7 +1050,9 @@
     },
     "status": 403,
     "body": {
-      "error": "Lab session not active"
+      "error": "Lab session not active",
+      "code": "NO_ACTIVE_LAB",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -997,7 +1082,9 @@
     },
     "status": 409,
     "body": {
-      "error": "Session already active"
+      "error": "Session already active",
+      "code": "SESSION_ALREADY_ACTIVE",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -1083,7 +1170,8 @@
     "status": 500,
     "body": {
       "error": "Database error",
-      "details": "db down"
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -1095,7 +1183,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/start-session\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "end-session missing id",
@@ -1107,7 +1200,9 @@
     },
     "status": 400,
     "body": {
-      "error": "session_id required"
+      "error": "session_id required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -1152,7 +1247,9 @@
     },
     "status": 500,
     "body": {
-      "error": "Database error"
+      "error": "Database error",
+      "code": "INTERNAL_ERROR",
+      "correlation_id": "<UUID>"
     },
     "queries": [
       {
@@ -1164,7 +1261,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "error",
+        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/end-session\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
+      ]
+    ]
   },
   {
     "name": "log-command missing fields",
@@ -1178,7 +1280,9 @@
     },
     "status": 400,
     "body": {
-      "error": "session_id and command required"
+      "error": "session_id and command required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -1241,7 +1345,9 @@
     },
     "status": 400,
     "body": {
-      "error": "session_id and content required"
+      "error": "session_id and content required",
+      "code": "VALIDATION",
+      "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,

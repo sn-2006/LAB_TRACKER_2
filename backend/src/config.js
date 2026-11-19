@@ -3,7 +3,7 @@
 //   - dotenv reads <current working directory>/.env (unchanged; start the backend from backend/)
 //   - every setting is validated at startup; an invalid or missing mandatory setting stops the
 //     process with exit code 1 (FR-AD-05). Error messages name the setting, never its value.
-// Phase 4 (P4-1) adds HOST, CORS_ORIGINS, LEGACY_STUDENT_API, TEACHER_TOKEN_TTL, BCRYPT_COST,
+// Phase 4 (P4-1) adds HOST, CORS_ORIGINS, LEGACY_STUDENT_API, ACCESS_LOG (P4-2), TEACHER_TOKEN_TTL, BCRYPT_COST,
 // login rate-limit values and honours PGDATABASE (TD-38). Settings are parsed here and applied by
 // the later Phase 4 steps (CORS: P4-2, legacy flag: P4-4, bcrypt: P4-6, token TTL: P4-7, limits: P4-8).
 const path = require('path');
@@ -19,6 +19,7 @@ const DEFAULTS = Object.freeze({
   HOST: '0.0.0.0',
   CORS_ORIGINS: 'http://localhost:5173',
   LEGACY_STUDENT_API: false,
+  ACCESS_LOG: true,
   TEACHER_TOKEN_TTL: '12h',
   BCRYPT_COST: 10,
   LOGIN_RATE_LIMIT_PER_ID: 5,
@@ -123,6 +124,7 @@ function parseConfig(env) {
   const host = isSet(env, 'HOST') ? String(env.HOST).trim() : DEFAULTS.HOST;
   const corsOrigins = parseOrigins(env, 'CORS_ORIGINS', problems);
   const legacyStudentApi = parseBoolSetting(env, 'LEGACY_STUDENT_API', problems);
+  const accessLog = parseBoolSetting(env, 'ACCESS_LOG', problems);
   const teacherTokenTtlSeconds = parseDurationSeconds(env, 'TEACHER_TOKEN_TTL', problems);
   const bcryptCost = parseIntSetting(env, 'BCRYPT_COST', { min: MIN_BCRYPT_COST, max: MAX_BCRYPT_COST }, problems);
   const perLoginId = parseIntSetting(env, 'LOGIN_RATE_LIMIT_PER_ID', { min: 1, max: 1000 }, problems);
@@ -143,6 +145,7 @@ function parseConfig(env) {
     sessionsDir: SESSIONS_DIR,
     corsOrigins,
     legacyStudentApi,
+    accessLog,
     teacherTokenTtlSeconds,
     bcryptCost,
     loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),

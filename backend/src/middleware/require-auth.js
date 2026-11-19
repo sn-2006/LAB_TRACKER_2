@@ -1,13 +1,14 @@
 'use strict';
-// Teacher authentication middleware (design: AuthMiddleware; role checks are added in Phase 6).
-// Phase 3: behaviour unchanged from the former server.js; verification delegated to TokenService.
+// Teacher authentication middleware (design: AuthMiddleware; role checks are added in P4-7).
+// P4-2: failures go through the central error handler. Messages unchanged; codes added (SEC-09).
+const { AppError } = require('../http/app-error');
 
 function createRequireAuth(tokenService) {
   // Middleware to protect routes
   return (req, res, next) => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      return next(new AppError(401, 'UNAUTHORIZED', 'Unauthorized'));
     }
     const token = authHeader.split(' ')[1];
     try {
@@ -15,7 +16,8 @@ function createRequireAuth(tokenService) {
       req.user = payload;
       next();
     } catch (error) {
-      return res.status(401).json({ error: 'Invalid or expired token' });
+      const code = error && error.name === 'TokenExpiredError' ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN';
+      return next(new AppError(401, code, 'Invalid or expired token'));
     }
   };
 }

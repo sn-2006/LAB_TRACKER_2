@@ -1,0 +1,63 @@
+'use strict';
+// In-process test server for focused HTTP tests (Phase 4).
+//   - real createApp() with a scripted fake pool: no PostgreSQL, no network beyond loopback
+//   - listens on 127.0.0.1 with an ephemeral port (never reachable from the LAN)
+//   - sessionsDir is a fresh temporary directory (never the real sessions/ or lab_users/)
+//   - logger entries are captured in memory
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { once } = require('events');
+const jwt = require('jsonwebtoken');
+const { createApp } = require('../src/app');
+const { parseConfig } = require('../src/config');
+
+// Dummy value for tests only (letters, never a real secret).
+const TEST_SECRET = 'apptestsecretvalueabcdefghijklmnopqrstuvwxyz';
+
+class ScriptedPool {
+  constructor() { this.script = []; this.log = []; }
+  reset(script = []) { this.script = script.slice(); this.log = []; }
+  on() { return this; }
+  async query(text, params) {
+    this.log.push({ text: String(text).replace(/\s+/g, ' ').trim(), params: params === undefined ? null : params });
+    const next = this.script.shift();
+    if (!next) throw new Error('ScriptedPool: no scripted result for this query');
+    if (next.error) throw Object.assign(new Error(next.error), next.code ? { code: next.code } : {});
+    const rows = next.rows || [];
+    return { rows, rowCount: next.rowCount === undefined ? rows.length : next.rowCount };
+  }
+}
+
+function captureLogger() {
+  const entries = [];
+  const make = (level) => (event, fields = {}) => entries.push({ level, event, ...fields });
+  return { entries, logger: { info: make('info'), warn: make('warn'), error: make('error') } };
+}
+
+async function startApp(env = {}) {
+  const sessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-app-'));
+  const config = { ...parseConfig({ JWT_SECRET: TEST_SECRET, HOST: '127.0.0.1', ...env }), sessionsDir };
+  const pool = new ScriptedPool();
+  const { entries, logger } = captureLogger();
+  const app = createApp({ pool, config, logger });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  return {
+    baseUrl,
+    pool,
+    logs: entries,
+    sessionsDir,
+    config,
+    teacherToken: (claims = {}, options = { expiresIn: '1h' }) =>
+      jwt.sign({ teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', ...claims }, TEST_SECRET, options),
+    async close() {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      fs.rmSync(sessionsDir, { recursive: true, force: true });
+    },
+  };
+}
+
+module.exports = { startApp, ScriptedPool, TEST_SECRET };

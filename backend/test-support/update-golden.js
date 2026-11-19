@@ -1,5 +1,8 @@
 'use strict';
-// Re-records the golden master. Use ONLY on a reviewed baseline when a behaviour change is intended.
+// Records a CANDIDATE golden master (golden/legacy-api.candidate.json) from the current code.
+// The approved golden file is NOT modified (decision D10). Next steps:
+//   npm run golden:diff                      review the per-case differences
+//   npm run golden:promote -- --approved     only after the differences have been approved
 const { spawnSync } = require('child_process');
 const path = require('path');
 const file = path.join(__dirname, '..', 'test', 'characterisation', 'legacy-api.golden.test.js');

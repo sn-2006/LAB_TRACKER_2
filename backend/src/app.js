@@ -22,6 +22,10 @@ const { AttendanceService } = require('./services/attendance.service');
 const { LegacyStudentService } = require('./services/legacy-student.service');
 
 const { createRequireAuth } = require('./middleware/require-auth');
+const { createRequestContext } = require('./middleware/request-context');
+const { securityHeaders } = require('./middleware/security-headers');
+const { createErrorHandler } = require('./middleware/error-handler');
+const { createLogger } = require('./utils/logger');
 const { registerAuthRoutes } = require('./routes/auth.routes');
 const { registerHealthRoutes } = require('./routes/health.routes');
 const { registerMonitoringRoutes } = require('./routes/monitoring.routes');
@@ -29,7 +33,10 @@ const { registerLabRoutes } = require('./routes/lab.routes');
 const { registerAttendanceRoutes } = require('./routes/attendance.routes');
 const { registerLegacyStudentRoutes } = require('./routes/legacy-student.routes');
 
-function createApp({ pool, config }) {
+// Maximum JSON request body (SEC-10). Same value as the Express default, now explicit.
+const JSON_BODY_LIMIT = '100kb';
+
+function createApp({ pool, config, logger = createLogger() }) {
   // --- data access ---
   const teacherRepo = new TeacherRepository({ pool });
   const studentRepo = new StudentRepository({ pool });
@@ -50,9 +57,15 @@ function createApp({ pool, config }) {
   const legacyStudentService = new LegacyStudentService({ studentRepo, labSessionRepo, studentSessionRepo, logFiles });
 
   // --- HTTP ---
+  // P4-2: correlation ID + access log, security headers, CORS allow-list (SEC-07), explicit body limit.
   const app = express();
-  app.use(cors());
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.use(createRequestContext({ logger, accessLog: config.accessLog }));
+  app.use(securityHeaders);
+  // Origins not in the list get no Access-Control-Allow-Origin header. Requests without an Origin
+  // header (student agents, curl, server-to-server) are not affected.
+  app.use(cors({ origin: [...config.corsOrigins] }));
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const requireAuth = createRequireAuth(tokenService);
 
@@ -62,6 +75,10 @@ function createApp({ pool, config }) {
   registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth });
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
   registerLegacyStudentRoutes(app, { legacyStudentService });
+
+  // Unknown routes keep Express's default 404 response (unchanged contract). Every error passed to
+  // next(err), including body-parser errors, is rendered by the central handler (SEC-09).
+  app.use(createErrorHandler({ logger }));
 
   return app;
 }

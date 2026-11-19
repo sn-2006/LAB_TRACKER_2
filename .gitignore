@@ -13,6 +13,9 @@ node_modules/
 sessions/
 *.log
 
+# --- golden-master candidates awaiting review (D10; the approved golden file is tracked) ---
+/backend/test/characterisation/golden/*.candidate.json
+
 # --- generated build output ---
 /frontend/dist/
 

@@ -64,13 +64,15 @@ async function startBackendCopy({ jwtSecret }) {
 
   // Deterministic, isolated environment. Real PG* settings and every backend setting from the
   // developer's shell are removed; the copy listens on loopback only (never reachable from the LAN).
-  const BACKEND_SETTINGS = ['HOST', 'CORS_ORIGINS', 'LEGACY_STUDENT_API', 'TEACHER_TOKEN_TTL', 'BCRYPT_COST',
+  // The access log (one line per request) is switched off here so the golden master stays focused on
+  // behaviour; it is covered by its own tests (test/http/access-log.test.js).
+  const BACKEND_SETTINGS = ['HOST', 'CORS_ORIGINS', 'LEGACY_STUDENT_API', 'ACCESS_LOG', 'TEACHER_TOKEN_TTL', 'BCRYPT_COST',
     'LOGIN_RATE_LIMIT_PER_ID', 'LOGIN_RATE_LIMIT_PER_IP', 'LOGIN_RATE_LIMIT_WINDOW_SECONDS'];
   for (const key of Object.keys(process.env)) {
     if (key.startsWith('PG') || BACKEND_SETTINGS.includes(key)) delete process.env[key];
   }
   const port = await findFreePort();
-  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', JWT_SECRET: jwtSecret, TZ: 'UTC' });
+  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', ACCESS_LOG: 'false', JWT_SECRET: jwtSecret, TZ: 'UTC' });
 
   // Capture the HTTP server the app creates so it can be closed after the tests.
   const servers = [];
