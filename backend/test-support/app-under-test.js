@@ -36,7 +36,11 @@ function captureLogger() {
 }
 
 async function startApp(env = {}) {
-  const sessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-app-'));
+  // Exclusive temp root per app: <root>/sessions is the log directory, so tests can assert that
+  // nothing was created anywhere else under <root>.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-app-'));
+  const sessionsDir = path.join(root, 'sessions');
+  fs.mkdirSync(sessionsDir);
   const config = { ...parseConfig({ JWT_SECRET: TEST_SECRET, HOST: '127.0.0.1', ...env }), sessionsDir };
   const pool = new ScriptedPool();
   const { entries, logger } = captureLogger();
@@ -48,6 +52,7 @@ async function startApp(env = {}) {
     baseUrl,
     pool,
     logs: entries,
+    root,
     sessionsDir,
     config,
     teacherToken: (claims = {}, options = { expiresIn: '1h' }) =>
@@ -55,7 +60,7 @@ async function startApp(env = {}) {
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      fs.rmSync(sessionsDir, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true });
     },
   };
 }

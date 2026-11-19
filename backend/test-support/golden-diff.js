@@ -1,10 +1,10 @@
 'use strict';
 // Prints the per-case differences between the approved golden master and the candidate as Markdown.
-//   node test-support/golden-diff.js [--out <file.md>] [--title <text>]
+//   node test-support/golden-diff.js [--set default|legacy-enabled] [--out <file.md>] [--title <text>]
 // Only cases whose recording changed are listed; for each, only the changed top-level fields.
 const fs = require('fs');
 const { isDeepStrictEqual } = require('util');
-const { GOLDEN_FILE, CANDIDATE_FILE } = require('./golden-files');
+const { setFromArgs } = require('./golden-files');
 
 function arg(name) {
   const i = process.argv.indexOf(name);
@@ -48,13 +48,15 @@ function toMarkdown(d, title) {
 }
 
 if (require.main === module) {
-  if (!fs.existsSync(CANDIDATE_FILE)) {
-    console.error('No candidate found: run `npm run test:update-golden` first.');
+  const set = setFromArgs();
+  if (!fs.existsSync(set.candidate)) {
+    console.error(`No candidate found for set "${set.name}": run \`npm run test:update-golden\` first.`);
     process.exit(1);
   }
-  const golden = JSON.parse(fs.readFileSync(GOLDEN_FILE, 'utf8'));
-  const candidate = JSON.parse(fs.readFileSync(CANDIDATE_FILE, 'utf8'));
-  const md = toMarkdown(diffRecordings(golden, candidate), arg('--title') || 'Golden-master candidate differences');
+  // A set without an approved golden file yet (new set) shows every case as added.
+  const golden = fs.existsSync(set.golden) ? JSON.parse(fs.readFileSync(set.golden, 'utf8')) : [];
+  const candidate = JSON.parse(fs.readFileSync(set.candidate, 'utf8'));
+  const md = toMarkdown(diffRecordings(golden, candidate), arg('--title') || `Golden-master candidate differences (${set.name})`);
   const out = arg('--out');
   if (out) fs.writeFileSync(out, md + '\n');
   else process.stdout.write(md + '\n');

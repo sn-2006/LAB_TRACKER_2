@@ -48,7 +48,8 @@ function listFiles(dir, base = dir, skip = new Set()) {
   return out;
 }
 
-async function startBackendCopy({ jwtSecret }) {
+// `env` (optional) adds or overrides backend settings for this copy, e.g. { LEGACY_STUDENT_API: 'true' }.
+async function startBackendCopy({ jwtSecret, env = {} }) {
   const tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-golden-')));
   if (tmpRoot.startsWith(REAL_REPO)) throw new Error('Refusing to run: temp dir is inside the repository');
   const backendDir = path.join(tmpRoot, 'backend');
@@ -72,7 +73,7 @@ async function startBackendCopy({ jwtSecret }) {
     if (key.startsWith('PG') || BACKEND_SETTINGS.includes(key)) delete process.env[key];
   }
   const port = await findFreePort();
-  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', ACCESS_LOG: 'false', JWT_SECRET: jwtSecret, TZ: 'UTC' });
+  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', ACCESS_LOG: 'false', JWT_SECRET: jwtSecret, TZ: 'UTC' }, env);
 
   // Capture the HTTP server the app creates so it can be closed after the tests.
   const servers = [];

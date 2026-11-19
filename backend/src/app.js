@@ -74,7 +74,13 @@ function createApp({ pool, config, logger = createLogger() }) {
   registerMonitoringRoutes(app, { monitoringQueryService, requireAuth });
   registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth });
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
-  registerLegacyStudentRoutes(app, { legacyStudentService });
+  // P4-4 (C4, FR-LG-01, D8): legacy student endpoints exist only when explicitly enabled.
+  if (config.legacyStudentApi === true) {
+    logger.warn('legacy.enabled', {
+      message: 'Deprecated, unauthenticated legacy student endpoints are ENABLED (loopback only). For controlled local testing only.',
+    });
+    registerLegacyStudentRoutes(app, { legacyStudentService, logger });
+  }
 
   // Unknown routes keep Express's default 404 response (unchanged contract). Every error passed to
   // next(err), including body-parser errors, is rendered by the central handler (SEC-09).

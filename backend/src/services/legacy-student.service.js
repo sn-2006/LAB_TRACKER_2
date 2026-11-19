@@ -2,6 +2,8 @@
 // «transitional» Legacy student session logic used by scripts/start_lab.sh via the legacy endpoints.
 // Not part of the target design: replaced by ParticipationService and the agent API (Phase 6) and
 // deleted together with LegacyStudentRoutes at retirement stage R3.
+// P4-4: session-scoped operations require an existing OPEN session (FR-LG-02). Callers pass a
+// validated positive integer session ID.
 class LegacyStudentService {
   #studentRepo;
   #labSessionRepo;
@@ -16,7 +18,8 @@ class LegacyStudentService {
   }
 
   // Returns { outcome: 'NOT_REGISTERED' | 'NO_ACTIVE_LAB' | 'ALREADY_ACTIVE' | 'STARTED', sessionId? }.
-  // KNOWN DEFECTS: no student authentication (TD-04), non-atomic duplicate check (B8), 409 lockout (TD-12).
+  // KNOWN DEFECTS: no student authentication (TD-04/S5: anyone can start a session for any login ID
+  // while the flag is on), non-atomic duplicate check (B8), 409 lockout (TD-12). Phase 6 replaces this.
   async startSession(loginId) {
     // 1. Find student
     const usn = await this.#studentRepo.findUsnByLoginId(loginId);
@@ -37,16 +40,33 @@ class LegacyStudentService {
     return { outcome: 'STARTED', sessionId };
   }
 
-  endSession(sessionId) {
-    return this.#studentSessionRepo.closeSession(sessionId);
+  // Returns 'NOT_FOUND' | 'CLOSED' | 'OPEN'.
+  async #sessionState(sessionId) {
+    const state = await this.#studentSessionRepo.findSessionState(sessionId);
+    if (state === null) return 'NOT_FOUND';
+    return state.open ? 'OPEN' : 'CLOSED';
   }
 
-  logCommand(sessionId, command) {
+  // Each returns { outcome: 'NOT_FOUND' | 'CLOSED' | 'DONE' }.
+  async endSession(sessionId) {
+    const state = await this.#sessionState(sessionId);
+    if (state !== 'OPEN') return { outcome: state };
+    await this.#studentSessionRepo.closeSession(sessionId);
+    return { outcome: 'DONE' };
+  }
+
+  async logCommand(sessionId, command) {
+    const state = await this.#sessionState(sessionId);
+    if (state !== 'OPEN') return { outcome: state };
     this.#logFiles.appendLine(this.#logFiles.commandLogPath(sessionId), command);
+    return { outcome: 'DONE' };
   }
 
-  logFileEvent(sessionId, content) {
+  async logFileEvent(sessionId, content) {
+    const state = await this.#sessionState(sessionId);
+    if (state !== 'OPEN') return { outcome: state };
     this.#logFiles.appendLine(this.#logFiles.eventLogPath(sessionId), content);
+    return { outcome: 'DONE' };
   }
 }
 

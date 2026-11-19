@@ -9,7 +9,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const INTERNAL = 'relation "secret_internal_table" does not exist';
 
 let h;
-before(async () => { h = await startApp(); });
+// Legacy endpoints are off by default since P4-4; enabled here (loopback test server) so their error
+// responses stay covered by the envelope tests.
+before(async () => { h = await startApp({ LEGACY_STUDENT_API: 'true' }); });
 after(async () => { await h.close(); });
 beforeEach(() => { h.pool.reset(); h.logs.length = 0; });
 

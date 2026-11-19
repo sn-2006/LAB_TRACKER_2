@@ -42,6 +42,17 @@ class StudentSessionRepository {
     await this.#pool.query("UPDATE student_lab_sessions SET session_log_file_path = $1 WHERE student_lab_id = $2", [logPath, sessionId]);
   }
 
+  // P4-4: used by the legacy endpoints to check that a session exists and is still open.
+  // Returns null (no such session) or { open: boolean }.
+  async findSessionState(sessionId) {
+    const result = await this.#pool.query(
+      'SELECT student_lab_id, logout_time FROM student_lab_sessions WHERE student_lab_id = $1',
+      [sessionId]
+    );
+    if (result.rowCount === 0) return null;
+    return { open: result.rows[0].logout_time === null };
+  }
+
   async closeSession(sessionId) {
     await this.#pool.query("UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1", [sessionId]);
   }
