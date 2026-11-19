@@ -1,14 +1,17 @@
 -- LAB_TRACKER2 example seed data — FICTIONAL, for development and demos only.
--- Contains no real people, no real USNs (college code "1XX" does not exist) and no real password.
+-- Contains no real people, no real USNs (college code "1XX" does not exist) and no usable password.
 --
--- The teacher password below is a PLACEHOLDER. Change it before use:
---   UPDATE teachers SET password = '<your password>' WHERE login_id = 'teacher.demo';
--- (Phase 4 replaces plaintext passwords with bcrypt hashes; see docs/requirements FR-TA-02.)
+-- Schema first (Phase 4: migrations, not db/schema.sql), from backend/:
+--   npm run migrate -- up --to 0003 --database <db> --yes [--backup-verified]
+-- then this file:  psql -d <db> -f db/seeds/dev_seed.example.sql
 --
--- Usage (after db/schema.sql):  psql -d lab_tracker -f db/seeds/dev_seed.example.sql
+-- The demo teacher has no plaintext password. password_hash below is a bcrypt hash of a RANDOM value
+-- that nobody knows, so the account cannot be used until you set a password (from backend/):
+--   npm run set-password -- --role teacher --login-id teacher.demo --database <db> --yes [--backup-verified]
+-- Students get passwords the same way (--role student); student login arrives in Phase 6.
 
-INSERT INTO teachers (teacher_code, login_id, password, name, email)
-VALUES ('T900', 'teacher.demo', 'CHANGE_ME_BEFORE_USE', 'Demo Teacher', 'teacher.demo@example.invalid');
+INSERT INTO teachers (teacher_code, login_id, password_hash, name, email)
+VALUES ('T900', 'teacher.demo', '$2b$10$GDo4qCCNpCFgvnijibnYw.VVck45r0lWitBmTA.oiYaXi5UwMD4km', 'Demo Teacher', 'teacher.demo@example.invalid');
 
 INSERT INTO lab_sessions (lab_name, teacher_id, start_time, end_time)
 VALUES ('Demo OS Lab', 1, CURRENT_TIMESTAMP - INTERVAL '1 hour', CURRENT_TIMESTAMP + INTERVAL '2 hours');

@@ -1,3 +1,8 @@
+-- SUPERSEDED (Phase 4): the schema is now managed by versioned migrations in backend/migrations/
+-- (`npm run migrate`, see docs/operations/migration-runbook.md). This file is kept for reference
+-- only; it is the intended pre-Phase-4 DDL and differs from the live baseline in `teachers`
+-- (see backend/migrations/0000_baseline.up.sql). Do not use it to create new databases.
+--
 -- LAB_TRACKER2 database schema (DDL only).
 -- Seed data was moved out of this file in Phase 3 (docs/implementation/phase-3-preparation-report.md §4):
 --   db/seeds/dev_seed.example.sql  fictional demo data (versioned)

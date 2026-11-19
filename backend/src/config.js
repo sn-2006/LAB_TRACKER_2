@@ -3,9 +3,9 @@
 //   - dotenv reads <current working directory>/.env (unchanged; start the backend from backend/)
 //   - every setting is validated at startup; an invalid or missing mandatory setting stops the
 //     process with exit code 1 (FR-AD-05). Error messages name the setting, never its value.
-// Phase 4 (P4-1) adds HOST, CORS_ORIGINS, LEGACY_STUDENT_API, ACCESS_LOG (P4-2), TEACHER_TOKEN_TTL, BCRYPT_COST,
-// login rate-limit values and honours PGDATABASE (TD-38). Settings are parsed here and applied by
-// the later Phase 4 steps (CORS: P4-2, legacy flag: P4-4, bcrypt: P4-6, token TTL: P4-7, limits: P4-8).
+// Phase 4 adds HOST, CORS_ORIGINS (used in app.js), LEGACY_STUDENT_API (legacy routes), ACCESS_LOG
+// (request-context), TEACHER_TOKEN_TTL (TokenService), BCRYPT_COST (password hasher), the login
+// rate-limit values (LoginRateLimiter) and honours PGDATABASE (TD-38). All are documented in .env.example.
 const path = require('path');
 
 const MIN_JWT_SECRET_LENGTH = 32;

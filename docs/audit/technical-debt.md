@@ -61,3 +61,24 @@ IDs reference the detailed audit files (S = backend security, B = backend logic)
 | TD-46 | L | No TypeScript, ESLint or Prettier; plain JS in both tiers |
 | TD-47 | L | `config.sh` `.env` loader breaks on values with spaces |
 | TD-48 | H | *(found in Phase 3 preparation)* Every shell script has CRLF line endings (`scripts/*.sh`, `test_*.sh`). Git Bash tolerates this (verified). Standard Linux Bash fails on a `#!/bin/bash\r` shebang and `\r` in commands (expected behaviour, not verified on Linux). Fix: `.gitattributes` `*.sh text eol=lf` and renormalise |
+
+## Phase 4 status (2026-11-19)
+
+Code status after Phase 4 (commits on `main` after tag `phase3-complete`). "Live pending" = the code and tools are done, but the live database still needs the approved rollout steps in `docs/operations/migration-runbook.md`.
+
+| ID | Status | How (step) |
+|---|---|---|
+| TD-01 | **Resolved** | No fallback secret; startup validation (P4-1); HS256 pinned, `iss`/`aud`/`role` checked (P4-7) |
+| TD-02 | **Resolved in code; live pending (L5, L7)** | bcrypt only, no plaintext comparison anywhere (P4-6); hashing tool; migrations 0002/0003 |
+| TD-03 | **Resolved** | Session IDs strictly validated; log paths confined to `sessions/` (P4-4) |
+| TD-04 | Open (Phase 6) | Student authentication arrives with the agent API |
+| TD-05 | **Mitigated** | Legacy endpoints disabled by default, loopback-only when enabled, IDs validated, open-session check (P4-4). Still unauthenticated when enabled |
+| TD-06 | **Resolved** | CORS allow-list, security headers, error envelope without internals (P4-2), login rate limit (P4-8) |
+| TD-08 | Open | Frontend unchanged in Phase 4 (token still in `localStorage`) |
+| TD-37 | **Resolved** | Pool errors logged, no exit; graceful shutdown (P4-1) |
+| TD-38 | **Resolved** | `PGDATABASE` honoured (P4-1) |
+| TD-41 | Improved | 236 backend tests (`npm test`) + 34 PostgreSQL tests (`npm run test:db`) |
+| TD-42 | **Resolved in code; live pending (L3, L4)** | Migration runner, baseline equal to the live schema (P4-5); seeds separate |
+| S7, S9 | **Resolved** | Central error handler (P4-2); parameterised start-lab SQL + static check (P4-3) |
+| (new) TD-49 | Open, low | Golden-master changes of P4-3..P4-8 and the new legacy-enabled golden set await approval; until promoted, `npm test` reports them as failures (see `docs/implementation/phase-4-golden-changes.md`) |
+| (new) TD-50 | Open, low | Rate-limit state is in memory: reset on restart, not shared between processes (single-process deployment) |

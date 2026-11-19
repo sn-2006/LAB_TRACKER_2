@@ -2,7 +2,9 @@
 
 Base URL: `http://<teacher-LAN-IP>:3001`. JSON over HTTP (CON-05, CON-13).
 Auth: `Authorization: Bearer <JWT>`. Claims: `role` (`teacher` | `student`), `sub`. Student tokens also carry `participation_id`, `connection_id`, `lab_session_id` and `exp` (lab end + grace).
-Error body (all endpoints): `{ "error": "<human message>", "code": "<MACHINE_CODE>", "correlation_id": "<uuid>" }` (SEC-09).
+Error body (all endpoints): `{ "error": "<human message>", "code": "<MACHINE_CODE>", "correlation_id": "<uuid>" }` (SEC-09). The correlation ID is also sent as the `X-Correlation-Id` header on every response.
+**Exception (intentional, Phase 4):** a request that matches no route gets Express's default `404` HTML response ("Cannot <METHOD> <path>"), not the envelope. It still carries the security headers and `X-Correlation-Id`. This keeps the existing contract and makes disabled legacy endpoints (§7.3) indistinguishable from non-existent routes.
+**Implemented in Phase 4:** teacher tokens are HS256 with `role` = `teacher`, `sub`, `iss` = `lab-tracker`, `aud` = `lab-tracker-api` (the claims `teacher_id`, `login_id`, `name` are kept). A token with another role on a teacher route gives `403 FORBIDDEN_ROLE`; a token without a role (issued before Phase 4) gives `401 INVALID_TOKEN`. `429 RATE_LIMITED` responses carry `Retry-After`. `GET /api/health` returns `503 {status:"error", error, code:"DB_UNAVAILABLE", correlation_id}` on database failure.
 
 Status legend: **K** kept contract (fields may be added, never removed; NFR-COMP-01) · **N** new · **L** legacy (disabled by default, C4).
 
@@ -40,7 +42,7 @@ Status legend: **K** kept contract (fields may be added, never removed; NFR-COMP
 
 ## 7.3 Legacy API (L): disabled unless `LEGACY_STUDENT_API=true`
 
-`POST /api/start-session`, `/api/end-session`, `/api/log-command`, `/api/log-file`. When enabled, they keep their old request shapes, validate `session_id` (positive integer, existing, open), and add `Deprecation: true` and `Sunset: <date>` headers. When disabled, they return 404. They are removed in stages R3–R4 (FR-LG-01..03).
+`POST /api/start-session`, `/api/end-session`, `/api/log-command`, `/api/log-file`. When enabled, they keep their old request shapes, validate `session_id` (positive integer, existing, open), and add `Deprecation: true` and `Sunset: <date>` headers. *Phase 4 implementation:* the flag is accepted only when `HOST` is a loopback address (D8), and requests from non-loopback addresses get the default 404; invalid `session_id` → `400 VALIDATION`, unknown → `404 SESSION_NOT_FOUND`, closed → `409 SESSION_CLOSED`; `Sunset: Wed, 30 Jun 2027 00:00:00 GMT` (placeholder until stage R3 is scheduled). When disabled, they return 404. They are removed in stages R3–R4 (FR-LG-01..03).
 
 ## 7.4 Not exposed
 

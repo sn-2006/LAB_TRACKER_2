@@ -320,34 +320,36 @@ npm install
 
 # PostgreSQL Setup
 
-Create database:
+The schema is managed by versioned migrations in `backend/migrations/` (Phase 4). `db/schema.sql` is kept for reference only.
+All database tools need the target named explicitly with `--database`. Commands that change a database need `--yes`, and for any database whose name does not end in `_test` also `--backup-verified`.
 
-```sql
-CREATE DATABASE lab_tracker;
-```
-
-Run schema (tables only):
+**New, empty database** (run from `backend/`; connection settings come from `backend/.env`):
 
 ```bash
-psql -d lab_tracker -f db/schema.sql
+createdb lab_tracker
+npm run migrate -- up --to 0003 --database lab_tracker --yes --backup-verified
+psql -d lab_tracker -f ../db/seeds/dev_seed.example.sql      # fictional demo data
+npm run set-password -- --role teacher --login-id teacher.demo --database lab_tracker --yes --backup-verified
 ```
 
-Load seed data, choosing one of:
+The demo teacher cannot log in until a password is set; the tool prompts for it (hidden), or reads it with `--stdin`. Passwords are never accepted as arguments. Policy: at least 10 characters, at most 72 bytes.
+Your own local seed (`db/seeds/dev_seed.local.sql`) is ignored by Git and never committed.
+
+**Existing database** (created before Phase 4): follow `docs/operations/migration-runbook.md` (backup, rehearsal, baseline, migrations, password hashing). Each live step needs explicit approval.
+
+Read-only checks at any time:
 
 ```bash
-# fictional demo data (versioned); change the placeholder teacher password first
-psql -d lab_tracker -f db/seeds/dev_seed.example.sql
-
-# OR your own local seed (db/seeds/dev_seed.local.sql is ignored by Git and never committed)
-psql -d lab_tracker -f db/seeds/dev_seed.local.sql
+npm run migrate -- status --database lab_tracker
+npm run hash-teacher-passwords -- --database lab_tracker      # dry run: counts only
 ```
 
 ---
 
 # Run Backend
 
-`backend/.env` must define `JWT_SECRET` (a random string of at least 32 characters). The backend refuses to start without it.
-Generate one with:
+`backend/.env` must define `JWT_SECRET` (a random string of at least 32 characters). The backend refuses to start without it, or with any invalid setting. All settings are documented in `backend/.env.example`.
+Generate a secret with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
@@ -358,12 +360,22 @@ cd backend
 node server.js
 ```
 
-Run the backend tests (no database needed; 52 golden-master API cases plus domain unit tests):
+Security defaults (Phase 4):
+
+- Only the origins in `CORS_ORIGINS` (default `http://localhost:5173`) may call the API from a browser. If the dashboard is opened through the teacher laptop's LAN address, add that origin, e.g. `CORS_ORIGINS=http://localhost:5173,http://<teacher-lan-ip>:5173`.
+- The legacy student endpoints used by `scripts/start_lab.sh` are **disabled** (`LEGACY_STUDENT_API=false`). They may be enabled only for controlled local testing, and only when `HOST` is a loopback address; the backend refuses to start otherwise.
+- Teacher logins are rate-limited (5 failures per login ID, 100 attempts per IP, per 5 minutes).
+- Every request is logged as one JSON line (`ACCESS_LOG`), without headers, tokens or bodies.
+
+Run the backend tests:
 
 ```bash
 cd backend
-npm test
+npm test          # no database needed: golden-master API cases, security, domain and unit tests
+npm run test:db   # PostgreSQL integration tests on the test database lab_tracker_test (created if missing)
 ```
+
+`npm run test:db` only ever uses databases whose names end in `_test`.
 
 Backend runs on:
 

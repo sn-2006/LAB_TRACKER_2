@@ -3,6 +3,8 @@
 Extends `docs/requirements/08-traceability-matrix.md`. The component codes in that matrix are refined here into classes.
 
 > **Phase 3 status (2026-11-18):** the backend is layered as in `diagrams/cls-backend-phase3-as-built.puml`. The domain classes in `backend/src/domain/` are implemented and unit-tested, but not yet wired into requests. Transitional components and deviations V1–V9 are listed in `docs/implementation/phase-3-refactoring-log.md` §5.
+>
+> **Phase 4 status (2026-11-19):** security classes implemented: `TokenService` (HS256, role/iss/aud), `AuthMiddleware.requireRole` (`createRequireRole`), `AuthService.loginTeacher` now uses the domain `Teacher.verifyPassword(plain, hasher)` with `BcryptPasswordHasher` (first domain class wired into a request), `LoginRateLimiter`, central `ErrorHandler`, `SessionLogFiles` with path confinement, `MigrationRunner` (FR-AD-01). Defect → requirement → fix → test mapping and deviations V4-1…V4-15: `docs/implementation/phase-4-security-log.md`.
 
 ## 8.1 SRS component → design classes
 

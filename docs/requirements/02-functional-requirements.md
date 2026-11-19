@@ -8,7 +8,7 @@ Tags, priorities and sources: see `01-introduction.md` §1.1. Configurable param
 | ID | Tag | Pri | Requirement | Source / evidence |
 |---|---|---|---|---|
 | FR-TA-01 | [E\*] | M | A teacher shall log in with login ID and password. On success the system shall issue a signed teacher token valid for `TEACHER_TOKEN_TTL` (current behaviour: 12 h). | ORIG `server.js:39-71` |
-| FR-TA-02 | [E\*] | M | The system shall verify teacher passwords against a salted adaptive hash (bcrypt). An existing plaintext password shall be accepted once and replaced by its hash on successful login, until all rows are migrated. | AUD S2/TD-02 |
+| FR-TA-02 | [E\*] | M | The system shall verify teacher passwords against a salted adaptive hash (bcrypt). *Amended in Phase 4 (decision D3, option A):* existing plaintext passwords are converted by the admin tool (FR-AD-03) before the new backend is used; the server never compares plaintext passwords, so the former "accepted once and replaced on login" path does not exist. | AUD S2/TD-02 |
 | FR-TA-03 | [E] | M | Every teacher-only operation shall require a valid teacher token. A missing, invalid or expired token yields HTTP 401, and the dashboard returns to the login screen. | ORIG `requireAuth` `server.js:20-33`; `App.jsx:81` |
 | FR-TA-04 | [E] | M | A teacher shall be able to log out. The dashboard shall discard the stored token and teacher details. | ORIG `App.jsx:66-71` |
 | FR-TA-05 | [E\*] | S | On loading, the dashboard shall validate a stored token (`GET /api/me`) before showing monitoring data. | ORIG `/api/me` exists but is unused |
