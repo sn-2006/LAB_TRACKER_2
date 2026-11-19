@@ -1,0 +1,404 @@
+{
+  "columns": [
+    {
+      "table": "active_lab_sessions",
+      "column": "lab_session_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('active_lab_sessions_lab_session_id_seq'::regclass)"
+    },
+    {
+      "table": "active_lab_sessions",
+      "column": "lab_id",
+      "type": "integer",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "active_lab_sessions",
+      "column": "start_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "active_lab_sessions",
+      "column": "end_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "active_lab_sessions",
+      "column": "is_active",
+      "type": "boolean",
+      "not_null": false,
+      "default": "true"
+    },
+    {
+      "table": "activity_logs",
+      "column": "activity_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('activity_logs_activity_id_seq'::regclass)"
+    },
+    {
+      "table": "activity_logs",
+      "column": "student_lab_id",
+      "type": "integer",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "activity_logs",
+      "column": "command",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "activity_logs",
+      "column": "output",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "activity_logs",
+      "column": "timestamp",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table": "file_snapshots",
+      "column": "file_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('file_snapshots_file_id_seq'::regclass)"
+    },
+    {
+      "table": "file_snapshots",
+      "column": "student_lab_id",
+      "type": "integer",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "file_snapshots",
+      "column": "file_name",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "file_snapshots",
+      "column": "content",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "file_snapshots",
+      "column": "hash",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "file_snapshots",
+      "column": "timestamp",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table": "lab_sessions",
+      "column": "lab_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('lab_sessions_lab_id_seq'::regclass)"
+    },
+    {
+      "table": "lab_sessions",
+      "column": "lab_name",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "lab_sessions",
+      "column": "teacher_id",
+      "type": "integer",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "lab_sessions",
+      "column": "start_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "lab_sessions",
+      "column": "end_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "lab_sessions",
+      "column": "is_active",
+      "type": "boolean",
+      "not_null": false,
+      "default": "true"
+    },
+    {
+      "table": "student_lab_sessions",
+      "column": "student_lab_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('student_lab_sessions_student_lab_id_seq'::regclass)"
+    },
+    {
+      "table": "student_lab_sessions",
+      "column": "usn",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "student_lab_sessions",
+      "column": "lab_id",
+      "type": "integer",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "student_lab_sessions",
+      "column": "login_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "student_lab_sessions",
+      "column": "logout_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "student_lab_sessions",
+      "column": "session_log_file_path",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "students",
+      "column": "usn",
+      "type": "text",
+      "not_null": true,
+      "default": null
+    },
+    {
+      "table": "students",
+      "column": "name",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "students",
+      "column": "login_id",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "students",
+      "column": "clg_email",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "teachers",
+      "column": "teacher_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('teachers_teacher_id_seq'::regclass)"
+    },
+    {
+      "table": "teachers",
+      "column": "teacher_code",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "teachers",
+      "column": "login_id",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "teachers",
+      "column": "password",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "teachers",
+      "column": "name",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "teachers",
+      "column": "email",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "time_adjustments",
+      "column": "adjustment_id",
+      "type": "integer",
+      "not_null": true,
+      "default": "nextval('time_adjustments_adjustment_id_seq'::regclass)"
+    },
+    {
+      "table": "time_adjustments",
+      "column": "usn",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "time_adjustments",
+      "column": "lab_id",
+      "type": "integer",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "time_adjustments",
+      "column": "new_start_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "time_adjustments",
+      "column": "new_end_time",
+      "type": "timestamp without time zone",
+      "not_null": false,
+      "default": null
+    },
+    {
+      "table": "time_adjustments",
+      "column": "reason",
+      "type": "text",
+      "not_null": false,
+      "default": null
+    }
+  ],
+  "constraints": [
+    {
+      "table": "active_lab_sessions",
+      "type": "f",
+      "definition": "FOREIGN KEY (lab_id) REFERENCES lab_sessions(lab_id)"
+    },
+    {
+      "table": "active_lab_sessions",
+      "type": "p",
+      "definition": "PRIMARY KEY (lab_session_id)"
+    },
+    {
+      "table": "activity_logs",
+      "type": "f",
+      "definition": "FOREIGN KEY (student_lab_id) REFERENCES student_lab_sessions(student_lab_id)"
+    },
+    {
+      "table": "activity_logs",
+      "type": "p",
+      "definition": "PRIMARY KEY (activity_id)"
+    },
+    {
+      "table": "file_snapshots",
+      "type": "f",
+      "definition": "FOREIGN KEY (student_lab_id) REFERENCES student_lab_sessions(student_lab_id)"
+    },
+    {
+      "table": "file_snapshots",
+      "type": "p",
+      "definition": "PRIMARY KEY (file_id)"
+    },
+    {
+      "table": "lab_sessions",
+      "type": "f",
+      "definition": "FOREIGN KEY (teacher_id) REFERENCES teachers(teacher_id)"
+    },
+    {
+      "table": "lab_sessions",
+      "type": "p",
+      "definition": "PRIMARY KEY (lab_id)"
+    },
+    {
+      "table": "student_lab_sessions",
+      "type": "f",
+      "definition": "FOREIGN KEY (lab_id) REFERENCES lab_sessions(lab_id)"
+    },
+    {
+      "table": "student_lab_sessions",
+      "type": "f",
+      "definition": "FOREIGN KEY (usn) REFERENCES students(usn)"
+    },
+    {
+      "table": "student_lab_sessions",
+      "type": "p",
+      "definition": "PRIMARY KEY (student_lab_id)"
+    },
+    {
+      "table": "students",
+      "type": "p",
+      "definition": "PRIMARY KEY (usn)"
+    },
+    {
+      "table": "students",
+      "type": "u",
+      "definition": "UNIQUE (login_id)"
+    },
+    {
+      "table": "teachers",
+      "type": "p",
+      "definition": "PRIMARY KEY (teacher_id)"
+    },
+    {
+      "table": "teachers",
+      "type": "u",
+      "definition": "UNIQUE (teacher_code)"
+    },
+    {
+      "table": "time_adjustments",
+      "type": "f",
+      "definition": "FOREIGN KEY (lab_id) REFERENCES lab_sessions(lab_id)"
+    },
+    {
+      "table": "time_adjustments",
+      "type": "f",
+      "definition": "FOREIGN KEY (usn) REFERENCES students(usn)"
+    },
+    {
+      "table": "time_adjustments",
+      "type": "p",
+      "definition": "PRIMARY KEY (adjustment_id)"
+    }
+  ]
+}
