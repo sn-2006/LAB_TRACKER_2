@@ -19,9 +19,10 @@ const TEST_SECRET = 'characterisation-test-secret-not-a-real-secret-abcdefghijkl
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const LOG_TIME_RE = /"time":"[^"]*"/g;
 
-// Claims of the teacher token used for `auth: 'valid'` cases.
-const VALID_TOKEN_CLAIMS = { teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher' };
-const VALID_TOKEN_OPTIONS = { expiresIn: '1h' };
+// Teacher token used for `auth: 'valid'` cases: since P4-7 exactly as issued by TokenService
+// (role, sub, iss, aud, HS256). Tokens without these are rejected by the backend.
+const VALID_TOKEN_CLAIMS = { teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', role: 'teacher' };
+const VALID_TOKEN_OPTIONS = { algorithm: 'HS256', expiresIn: '1h', subject: '1', issuer: 'lab-tracker', audience: 'lab-tracker-api' };
 
 function normalise(value, tmpRoot) {
   const variants = [tmpRoot, tmpRoot.split(path.sep).join('/')];

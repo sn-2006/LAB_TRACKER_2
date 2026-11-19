@@ -55,8 +55,11 @@ async function startApp(env = {}) {
     root,
     sessionsDir,
     config,
-    teacherToken: (claims = {}, options = { expiresIn: '1h' }) =>
-      jwt.sign({ teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', ...claims }, TEST_SECRET, options),
+    // A token as issued by TokenService since P4-7 (role, sub, iss, aud, HS256). Override claims or
+    // options to build invalid variants.
+    teacherToken: (claims = {}, options = {}) =>
+      jwt.sign({ teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', role: 'teacher', ...claims }, TEST_SECRET,
+        { algorithm: 'HS256', expiresIn: '1h', subject: '1', issuer: 'lab-tracker', audience: 'lab-tracker-api', ...options }),
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

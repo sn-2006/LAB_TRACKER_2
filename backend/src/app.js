@@ -50,7 +50,7 @@ function createApp({ pool, config, logger = createLogger() }) {
   const logFiles = new SessionLogFiles({ sessionsDir: config.sessionsDir });
 
   // --- services ---
-  const tokenService = new TokenService({ secret: config.jwtSecret });
+  const tokenService = new TokenService({ secret: config.jwtSecret, teacherTtlSeconds: config.teacherTokenTtlSeconds });
   const passwordHasher = new BcryptPasswordHasher({ cost: config.bcryptCost });
   const authService = new AuthService({ teacherRepo, tokenService, passwordHasher });
   const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo });

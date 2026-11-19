@@ -109,7 +109,8 @@ test('401s keep their messages and gain codes', async () => {
   assertEnvelope(bad, 401, 'INVALID_TOKEN');
   assert.equal(bad.json.error, 'Invalid or expired token');
 
-  const expired = jwt.sign({ teacher_id: 1, exp: Math.floor(Date.now() / 1000) - 60 }, require('../../test-support/app-under-test').TEST_SECRET);
+  const expired = jwt.sign({ teacher_id: 1, role: 'teacher', exp: Math.floor(Date.now() / 1000) - 60 },
+    require('../../test-support/app-under-test').TEST_SECRET, { issuer: 'lab-tracker', audience: 'lab-tracker-api' });
   const exp = await call('GET', '/api/me', { token: expired });
   assertEnvelope(exp, 401, 'TOKEN_EXPIRED');
   assert.equal(exp.json.error, 'Invalid or expired token');
