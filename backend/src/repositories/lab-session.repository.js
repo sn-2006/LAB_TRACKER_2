@@ -8,16 +8,17 @@ class LabSessionRepository {
     this.#pool = pool;
   }
 
-  // KNOWN DEFECT (B1, B2-B4): lab_id fixed to 1, no overlap/duration validation — Phase 6.
-  // KNOWN DEFECT (S9): start expression interpolated into SQL (safe only because of toISOString) — Phase 4/6.
-  // An invalid scheduledStart throws RangeError here (caller maps it to HTTP 500, as before).
+  // KNOWN DEFECT (B1, B2-B4): lab_id fixed to 1, no overlap/duration business rules — Phase 6.
+  // P4-3 (S9 fixed): fully parameterised. $2 is the scheduled start as an ISO string, or NULL for
+  // "start now"; NOW() is the transaction time, so both COALESCE calls yield the same start.
+  // `duration` is a validated positive integer (minutes); `scheduledStart` a valid Date or null.
   async insertOccurrence({ scheduledStart, duration }) {
-    const startExpr = scheduledStart ? `'${new Date(scheduledStart).toISOString()}'::TIMESTAMPTZ` : 'NOW()';
+    const start = scheduledStart ? new Date(scheduledStart).toISOString() : null;
     const result = await this.#pool.query(`
       INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active)
-      VALUES (1, ${startExpr}, ${startExpr} + $1::INTERVAL, TRUE)
+      VALUES (1, COALESCE($2::TIMESTAMPTZ, NOW()), COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL, TRUE)
       RETURNING *;
-    `, [`${duration} minutes`]);
+    `, [`${duration} minutes`, start]);
     return result.rows[0];
   }
 

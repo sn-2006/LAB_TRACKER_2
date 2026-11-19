@@ -15,4 +15,10 @@ class AppError extends Error {
   }
 }
 
-module.exports = { AppError };
+// Passes AppErrors (e.g. validation failures) through unchanged; wraps anything else as a 500 with
+// the given client-safe message, keeping the original as the logged cause.
+function toAppError(error, message, code = 'INTERNAL_ERROR') {
+  return error instanceof AppError ? error : new AppError(500, code, message, { cause: error });
+}
+
+module.exports = { AppError, toAppError };

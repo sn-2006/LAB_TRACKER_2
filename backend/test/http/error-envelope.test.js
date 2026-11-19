@@ -88,7 +88,8 @@ test('body over 100 KB -> 413 PAYLOAD_TOO_LARGE; just under is accepted', async 
   const big = { login_id: 'x', password: 'p'.repeat(101 * 1024) };
   assertEnvelope(await call('POST', '/api/login', { body: big }), 413, 'PAYLOAD_TOO_LARGE');
   h.pool.reset([{ rows: [], rowCount: 0 }]);
-  const ok = await call('POST', '/api/login', { body: { login_id: 'x', password: 'p'.repeat(90 * 1024) } });
+  // 90 KB body (padding in an ignored field) passes the parser and reaches the login logic.
+  const ok = await call('POST', '/api/login', { body: { login_id: 'x', password: 'p', padding: 'p'.repeat(90 * 1024) } });
   assert.equal(ok.res.status, 401);
 });
 
