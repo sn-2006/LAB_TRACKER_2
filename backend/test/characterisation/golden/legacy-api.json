@@ -90,7 +90,7 @@
     },
     "queries": [
       {
-        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "text": "SELECT teacher_id, login_id, name, password_hash FROM teachers WHERE login_id = $1",
         "params": [
           "nobody"
         ]
@@ -98,7 +98,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"auth.login.failure\",\"login_id\":\"nobody\",\"ip\":\"127.0.0.1\",\"correlation_id\":\"<UUID>\",\"reason\":\"invalid_credentials\"}"
+      ]
+    ]
   },
   {
     "name": "login wrong password",
@@ -119,7 +124,7 @@
     },
     "queries": [
       {
-        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "text": "SELECT teacher_id, login_id, name, password_hash FROM teachers WHERE login_id = $1",
         "params": [
           "teacher.demo"
         ]
@@ -127,7 +132,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"auth.login.failure\",\"login_id\":\"teacher.demo\",\"ip\":\"127.0.0.1\",\"correlation_id\":\"<UUID>\",\"reason\":\"invalid_credentials\"}"
+      ]
+    ]
   },
   {
     "name": "login success",
@@ -150,12 +160,16 @@
       "tokenClaims": {
         "teacher_id": 1,
         "login_id": "teacher.demo",
-        "name": "Demo Teacher"
+        "name": "Demo Teacher",
+        "role": "teacher",
+        "aud": "lab-tracker-api",
+        "iss": "lab-tracker",
+        "sub": "1"
       }
     },
     "queries": [
       {
-        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "text": "SELECT teacher_id, login_id, name, password_hash FROM teachers WHERE login_id = $1",
         "params": [
           "teacher.demo"
         ]
@@ -163,7 +177,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"auth.login.success\",\"login_id\":\"teacher.demo\",\"ip\":\"127.0.0.1\",\"correlation_id\":\"<UUID>\"}"
+      ]
+    ]
   },
   {
     "name": "login db error",
@@ -184,7 +203,7 @@
     },
     "queries": [
       {
-        "text": "SELECT teacher_id, login_id, name, password FROM teachers WHERE login_id = $1",
+        "text": "SELECT teacher_id, login_id, name, password_hash FROM teachers WHERE login_id = $1",
         "params": [
           "teacher.demo"
         ]
@@ -269,7 +288,11 @@
       "teacher": {
         "teacher_id": 1,
         "login_id": "teacher.demo",
-        "name": "Demo Teacher"
+        "name": "Demo Teacher",
+        "role": "teacher",
+        "aud": "lab-tracker-api",
+        "iss": "lab-tracker",
+        "sub": "1"
       }
     },
     "queries": [],
@@ -603,15 +626,21 @@
     },
     "queries": [
       {
-        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, NOW(), NOW() + $1::INTERVAL, TRUE) RETURNING *;",
+        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, COALESCE($2::TIMESTAMPTZ, NOW()), COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL, TRUE) RETURNING *;",
         "params": [
-          "60 minutes"
+          "60 minutes",
+          null
         ]
       }
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"lab.start\",\"teacher_id\":1,\"lab_session_id\":5,\"status\":\"active\",\"correlation_id\":\"<UUID>\"}"
+      ]
+    ]
   },
   {
     "name": "start-lab scheduled",
@@ -638,15 +667,21 @@
     },
     "queries": [
       {
-        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, '2099-01-01T10:00:00.000Z'::TIMESTAMPTZ, '2099-01-01T10:00:00.000Z'::TIMESTAMPTZ + $1::INTERVAL, TRUE) RETURNING *;",
+        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, COALESCE($2::TIMESTAMPTZ, NOW()), COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL, TRUE) RETURNING *;",
         "params": [
-          "30 minutes"
+          "30 minutes",
+          "2099-01-01T10:00:00.000Z"
         ]
       }
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"lab.start\",\"teacher_id\":1,\"lab_session_id\":6,\"status\":\"scheduled\",\"correlation_id\":\"<UUID>\"}"
+      ]
+    ]
   },
   {
     "name": "start-lab invalid scheduled_start",
@@ -659,21 +694,16 @@
         "scheduled_start": "not-a-date"
       }
     },
-    "status": 500,
+    "status": 400,
     "body": {
-      "error": "Failed to schedule lab session",
-      "code": "INTERNAL_ERROR",
+      "error": "scheduled_start must be an ISO-8601 date-time with time zone, e.g. 2026-01-31T09:00:00.000Z",
+      "code": "VALIDATION",
       "correlation_id": "<UUID>"
     },
     "queries": [],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": [
-      [
-        "error",
-        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/start-lab\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"RangeError\",\"error_message\":\"Invalid time value\"}"
-      ]
-    ]
+    "console": []
   },
   {
     "name": "start-lab db error",
@@ -693,9 +723,10 @@
     },
     "queries": [
       {
-        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, NOW(), NOW() + $1::INTERVAL, TRUE) RETURNING *;",
+        "text": "INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active) VALUES (1, COALESCE($2::TIMESTAMPTZ, NOW()), COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL, TRUE) RETURNING *;",
         "params": [
-          "60 minutes"
+          "60 minutes",
+          null
         ]
       }
     ],
@@ -739,7 +770,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"lab.end\",\"teacher_id\":1,\"lab_session_id\":5,\"correlation_id\":\"<UUID>\"}"
+      ]
+    ]
   },
   {
     "name": "end-lab nothing to end",
@@ -766,7 +802,12 @@
     ],
     "unusedScriptedResults": 0,
     "fileChanges": {},
-    "console": []
+    "console": [
+      [
+        "log",
+        "{\"time\":\"<TIME>\",\"level\":\"info\",\"event\":\"lab.end\",\"teacher_id\":1,\"lab_session_id\":null,\"correlation_id\":\"<UUID>\"}"
+      ]
+    ]
   },
   {
     "name": "end-lab db error",
@@ -999,11 +1040,9 @@
       "auth": "none",
       "body": {}
     },
-    "status": 400,
+    "status": 404,
     "body": {
-      "error": "login_id required",
-      "code": "VALIDATION",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -1022,19 +1061,10 @@
     },
     "status": 404,
     "body": {
-      "error": "User not registered! (ghost)",
-      "code": "NOT_REGISTERED",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "SELECT usn FROM students WHERE login_id = $1",
-        "params": [
-          "ghost"
-        ]
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 1,
     "fileChanges": {},
     "console": []
   },
@@ -1048,25 +1078,12 @@
         "login_id": "demo_student1"
       }
     },
-    "status": 403,
+    "status": 404,
     "body": {
-      "error": "Lab session not active",
-      "code": "NO_ACTIVE_LAB",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "SELECT usn FROM students WHERE login_id = $1",
-        "params": [
-          "demo_student1"
-        ]
-      },
-      {
-        "text": "SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE",
-        "params": null
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 2,
     "fileChanges": {},
     "console": []
   },
@@ -1080,31 +1097,12 @@
         "login_id": "demo_student1"
       }
     },
-    "status": 409,
+    "status": 404,
     "body": {
-      "error": "Session already active",
-      "code": "SESSION_ALREADY_ACTIVE",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "SELECT usn FROM students WHERE login_id = $1",
-        "params": [
-          "demo_student1"
-        ]
-      },
-      {
-        "text": "SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE",
-        "params": null
-      },
-      {
-        "text": "SELECT student_lab_id FROM student_lab_sessions WHERE usn = $1 AND logout_time IS NULL",
-        "params": [
-          "1XX24CS901"
-        ]
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 3,
     "fileChanges": {},
     "console": []
   },
@@ -1118,42 +1116,12 @@
         "login_id": "demo_student1"
       }
     },
-    "status": 200,
+    "status": 404,
     "body": {
-      "session_id": 8
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "SELECT usn FROM students WHERE login_id = $1",
-        "params": [
-          "demo_student1"
-        ]
-      },
-      {
-        "text": "SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE",
-        "params": null
-      },
-      {
-        "text": "SELECT student_lab_id FROM student_lab_sessions WHERE usn = $1 AND logout_time IS NULL",
-        "params": [
-          "1XX24CS901"
-        ]
-      },
-      {
-        "text": "INSERT INTO student_lab_sessions (usn, lab_id, login_time) VALUES ($1, 1, NOW()) RETURNING student_lab_id;",
-        "params": [
-          "1XX24CS901"
-        ]
-      },
-      {
-        "text": "UPDATE student_lab_sessions SET session_log_file_path = $1 WHERE student_lab_id = $2",
-        "params": [
-          "<TMP>/sessions/8.log",
-          8
-        ]
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 5,
     "fileChanges": {},
     "console": []
   },
@@ -1167,28 +1135,14 @@
         "login_id": "demo_student1"
       }
     },
-    "status": 500,
+    "status": 404,
     "body": {
-      "error": "Database error",
-      "code": "INTERNAL_ERROR",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "SELECT usn FROM students WHERE login_id = $1",
-        "params": [
-          "demo_student1"
-        ]
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 1,
     "fileChanges": {},
-    "console": [
-      [
-        "error",
-        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/start-session\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
-      ]
-    ]
+    "console": []
   },
   {
     "name": "end-session missing id",
@@ -1198,11 +1152,9 @@
       "auth": "none",
       "body": {}
     },
-    "status": 400,
+    "status": 404,
     "body": {
-      "error": "session_id required",
-      "code": "VALIDATION",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -1219,19 +1171,12 @@
         "session_id": 8
       }
     },
-    "status": 200,
+    "status": 404,
     "body": {
-      "success": true
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1",
-        "params": [
-          8
-        ]
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 1,
     "fileChanges": {},
     "console": []
   },
@@ -1245,28 +1190,14 @@
         "session_id": 8
       }
     },
-    "status": 500,
+    "status": 404,
     "body": {
-      "error": "Database error",
-      "code": "INTERNAL_ERROR",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
-    "queries": [
-      {
-        "text": "UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1",
-        "params": [
-          8
-        ]
-      }
-    ],
-    "unusedScriptedResults": 0,
+    "queries": [],
+    "unusedScriptedResults": 1,
     "fileChanges": {},
-    "console": [
-      [
-        "error",
-        "{\"time\":\"<TIME>\",\"level\":\"error\",\"event\":\"http.error\",\"correlation_id\":\"<UUID>\",\"method\":\"POST\",\"path\":\"/api/end-session\",\"status\":500,\"code\":\"INTERNAL_ERROR\",\"error_name\":\"Error\",\"error_message\":\"db down\"}"
-      ]
-    ]
+    "console": []
   },
   {
     "name": "log-command missing fields",
@@ -1278,11 +1209,9 @@
         "session_id": 8
       }
     },
-    "status": 400,
+    "status": 404,
     "body": {
-      "error": "session_id and command required",
-      "code": "VALIDATION",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -1300,15 +1229,13 @@
         "command": "gcc main.c -o main"
       }
     },
-    "status": 200,
+    "status": 404,
     "body": {
-      "success": true
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
-    "fileChanges": {
-      "sessions/8_commands.log": "gcc main.c -o main\n"
-    },
+    "fileChanges": {},
     "console": []
   },
   {
@@ -1322,15 +1249,13 @@
         "command": "x"
       }
     },
-    "status": 200,
+    "status": 404,
     "body": {
-      "success": true
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
-    "fileChanges": {
-      "probe_commands.log": "x\n"
-    },
+    "fileChanges": {},
     "console": []
   },
   {
@@ -1343,11 +1268,9 @@
         "content": "x"
       }
     },
-    "status": 400,
+    "status": 404,
     "body": {
-      "error": "session_id and content required",
-      "code": "VALIDATION",
-      "correlation_id": "<UUID>"
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
@@ -1365,15 +1288,13 @@
         "content": "MODIFIED: /w/main.c"
       }
     },
-    "status": 200,
+    "status": 404,
     "body": {
-      "success": true
+      "nonJsonBodyStartsWith": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
     },
     "queries": [],
     "unusedScriptedResults": 0,
-    "fileChanges": {
-      "sessions/8.log": "MODIFIED: /w/main.c\n"
-    },
+    "fileChanges": {},
     "console": []
   },
   {
