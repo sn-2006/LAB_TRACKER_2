@@ -26,6 +26,9 @@ const DEFAULTS = Object.freeze({
   LOGIN_RATE_LIMIT_PER_IP: 100,
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: 300,
   PGDATABASE: 'lab_tracker',
+  RECONNECT_GRACE_SECONDS: 300,
+  HEARTBEAT_STALE_SECONDS: 30,
+  LAB_ENDING_WARNING_SECONDS: 120,
 });
 
 // backend/ directory and the legacy flat-file log directory (<repo>/sessions), exactly as the
@@ -130,6 +133,9 @@ function parseConfig(env) {
   const perLoginId = parseIntSetting(env, 'LOGIN_RATE_LIMIT_PER_ID', { min: 1, max: 1000 }, problems);
   const perIp = parseIntSetting(env, 'LOGIN_RATE_LIMIT_PER_IP', { min: 1, max: 100000 }, problems);
   const windowSeconds = parseIntSetting(env, 'LOGIN_RATE_LIMIT_WINDOW_SECONDS', { min: 1, max: 86400 }, problems);
+  const reconnectGraceSeconds = parseIntSetting(env, 'RECONNECT_GRACE_SECONDS', { min: 10, max: 3600 }, problems);
+  const heartbeatStaleSeconds = parseIntSetting(env, 'HEARTBEAT_STALE_SECONDS', { min: 5, max: 300 }, problems);
+  const labEndingWarningSeconds = parseIntSetting(env, 'LAB_ENDING_WARNING_SECONDS', { min: 10, max: 600 }, problems);
 
   // D8: the impersonable legacy endpoints may only be enabled on a loopback-only server.
   if (legacyStudentApi === true && !LOOPBACK_HOSTS.has(host)) {
@@ -148,6 +154,9 @@ function parseConfig(env) {
     accessLog,
     teacherTokenTtlSeconds,
     bcryptCost,
+    reconnectGraceSeconds,
+    heartbeatStaleSeconds,
+    labEndingWarningSeconds,
     loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),
     // Other connection settings (PGHOST, PGPORT, PGUSER, PGPASSWORD) are read by `pg` itself.
     database: Object.freeze({ database: isSet(env, 'PGDATABASE') ? String(env.PGDATABASE).trim() : DEFAULTS.PGDATABASE }),

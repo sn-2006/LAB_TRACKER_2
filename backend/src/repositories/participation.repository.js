@@ -1,0 +1,308 @@
+'use strict';
+// Data access for participations and connections (tables lab_participations, student_lab_sessions).
+// Implements change groups D and E (FR-PC-01..09, FR-AT-01).
+
+class ParticipationRepository {
+  #pool;
+
+  constructor({ pool }) {
+    this.#pool = pool;
+  }
+
+  async withTransaction(work) {
+    if (typeof this.#pool.connect !== 'function') {
+      return work(this.#pool);
+    }
+    const client = await this.#pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (_) {
+        // preserve original error
+      }
+      throw error;
+    } finally {
+      if (typeof client.release === 'function') {
+        client.release();
+      }
+    }
+  }
+
+  // Finds existing participation or creates a new one for (lab_session_id, usn).
+  // Returns { participation, resumed: boolean }.
+  async findOrCreate({ labSessionId, usn, now = new Date() }, client) {
+    const executor = client || this.#pool;
+    const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+
+    const existing = await executor.query(
+      'SELECT * FROM lab_participations WHERE lab_session_id = $1 AND usn = $2',
+      [labSessionId, usn]
+    );
+
+    if (existing.rowCount > 0) {
+      const updated = await executor.query(
+        'UPDATE lab_participations SET last_seen_at = $1 WHERE participation_id = $2 RETURNING *',
+        [nowIso, existing.rows[0].participation_id]
+      );
+      return { participation: updated.rows[0], resumed: true };
+    }
+
+    const inserted = await executor.query(`
+      INSERT INTO lab_participations (lab_session_id, usn, first_joined_at, last_seen_at)
+      VALUES ($1, $2, $3, $3)
+      ON CONFLICT (lab_session_id, usn) DO UPDATE
+        SET last_seen_at = EXCLUDED.last_seen_at
+      RETURNING *;
+    `, [labSessionId, usn, nowIso]);
+
+    const row = inserted.rows[0];
+    const firstJoinedMs = new Date(row.first_joined_at).getTime();
+    const nowMs = new Date(nowIso).getTime();
+    // If first_joined_at is older than ~1 second ago, it was created earlier (resumed)
+    const resumed = firstJoinedMs < (nowMs - 1000);
+    return { participation: row, resumed };
+  }
+
+  // Closes any currently open connection of this student (e.g. SUPERSEDED on rejoin).
+  async closeOpenConnectionsOf(usn, reason = 'SUPERSEDED', now = new Date(), client) {
+    const executor = client || this.#pool;
+    const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+    const result = await executor.query(`
+      UPDATE student_lab_sessions
+      SET logout_time = $1, close_reason = $2
+      WHERE usn = $3 AND logout_time IS NULL
+      RETURNING student_lab_id;
+    `, [nowIso, reason, usn]);
+    return result.rowCount;
+  }
+
+  // Inserts a new connection in student_lab_sessions.
+  async insertConnection({ participationId, usn, labId = 1, clientInfo = {}, now = new Date() }, client) {
+    const executor = client || this.#pool;
+    const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+    const platform = (clientInfo && clientInfo.platform) || null;
+    const host = (clientInfo && (clientInfo.hostname || clientInfo.host)) || null;
+    const version = (clientInfo && (clientInfo.agent_version || clientInfo.agentVersion)) || null;
+
+    const result = await executor.query(`
+      INSERT INTO student_lab_sessions (
+        participation_id, usn, lab_id, login_time, last_seen_at,
+        client_platform, client_host, agent_version
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING *;
+    `, [participationId, usn, labId, nowIso, nowIso, platform, host, version]);
+
+    return result.rows[0];
+  }
+
+  // Touches last_seen_at for connection and its parent participation. Returns updated connection or null if closed.
+  async touchConnection(connectionId, now = new Date(), client) {
+    const executor = client || this.#pool;
+    const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+
+    const result = await executor.query(`
+      UPDATE student_lab_sessions
+      SET last_seen_at = $1
+      WHERE student_lab_id = $2 AND logout_time IS NULL
+      RETURNING *;
+    `, [nowIso, connectionId]);
+
+    if (result.rowCount === 0) return null;
+    const connection = result.rows[0];
+
+    if (connection.participation_id) {
+      await executor.query(`
+        UPDATE lab_participations
+        SET last_seen_at = $1
+        WHERE participation_id = $2;
+      `, [nowIso, connection.participation_id]);
+    }
+
+    return connection;
+  }
+
+  // Closes an individual connection with given reason (e.g. STUDENT_EXIT, SUPERSEDED, HEARTBEAT_TIMEOUT).
+  async closeConnection(connectionId, reason = 'STUDENT_EXIT', at = new Date(), client) {
+    const executor = client || this.#pool;
+    const atIso = at instanceof Date ? at.toISOString() : new Date(at).toISOString();
+
+    const result = await executor.query(`
+      UPDATE student_lab_sessions
+      SET logout_time = $1, close_reason = $2
+      WHERE student_lab_id = $3 AND logout_time IS NULL
+      RETURNING *;
+    `, [atIso, reason, connectionId]);
+
+    return result.rows[0] || null;
+  }
+
+  // Returns { connectionId, participationId, usn, loginTime, logoutTime, lastSeenAt, closeReason, isOpen } or null.
+  async findConnectionState(connectionId, client) {
+    const executor = client || this.#pool;
+    const result = await executor.query(`
+      SELECT student_lab_id, participation_id, usn, login_time, logout_time, last_seen_at, close_reason
+      FROM student_lab_sessions
+      WHERE student_lab_id = $1;
+    `, [connectionId]);
+
+    if (result.rowCount === 0) return null;
+    const row = result.rows[0];
+    return {
+      connectionId: row.student_lab_id,
+      participationId: row.participation_id,
+      usn: row.usn,
+      loginTime: row.login_time,
+      logoutTime: row.logout_time,
+      lastSeenAt: row.last_seen_at,
+      closeReason: row.close_reason,
+      isOpen: row.logout_time === null,
+    };
+  }
+
+  // Server-authoritative stale expiry (FR-PC-08, seq-06-expiry.puml):
+  // Closes connections whose last_seen_at < cutoff, setting logout_time = last_seen_at and close_reason = HEARTBEAT_TIMEOUT.
+  async closeStaleBefore(cutoff, client) {
+    const executor = client || this.#pool;
+    const cutoffIso = cutoff instanceof Date ? cutoff.toISOString() : new Date(cutoff).toISOString();
+
+    const result = await executor.query(`
+      UPDATE student_lab_sessions
+      SET logout_time = COALESCE(last_seen_at, login_time),
+          close_reason = 'HEARTBEAT_TIMEOUT'
+      WHERE logout_time IS NULL
+        AND last_seen_at < $1::TIMESTAMPTZ
+      RETURNING student_lab_id;
+    `, [cutoffIso]);
+
+    return result.rowCount;
+  }
+
+  // Closes all open connections and marks participations closed for an ended lab occurrence.
+  async closeAllForSession(labSessionId, reason = 'LAB_ENDED', at = new Date(), client) {
+    const executor = client || this.#pool;
+    const atIso = at instanceof Date ? at.toISOString() : new Date(at).toISOString();
+
+    const connResult = await executor.query(`
+      UPDATE student_lab_sessions
+      SET logout_time = $1, close_reason = $2
+      WHERE logout_time IS NULL
+        AND participation_id IN (
+          SELECT participation_id FROM lab_participations WHERE lab_session_id = $3
+        )
+      RETURNING student_lab_id;
+    `, [atIso, reason, labSessionId]);
+
+    await executor.query(`
+      UPDATE lab_participations
+      SET closed_at = $1
+      WHERE lab_session_id = $2 AND closed_at IS NULL;
+    `, [atIso, labSessionId]);
+
+    return connResult.rowCount;
+  }
+
+  // Finds all participations for a lab occurrence (for attendance computation).
+  async findBySession(labSessionId, client) {
+    const executor = client || this.#pool;
+    const result = await executor.query(`
+      SELECT p.*, s.name, s.login_id
+      FROM lab_participations p
+      JOIN students s ON s.usn = p.usn
+      WHERE p.lab_session_id = $1
+      ORDER BY p.first_joined_at ASC;
+    `, [labSessionId]);
+    return result.rows;
+  }
+
+  // Lists open connections for active participants (for teacher dashboard).
+  async listActiveParticipants(now = new Date(), staleSeconds = 30) {
+    const nowMs = new Date(now).getTime();
+    const result = await this.#pool.query(`
+      SELECT DISTINCT ON (s.usn)
+        s.usn,
+        s.name,
+        sls.student_lab_id AS session_id,
+        sls.participation_id,
+        sls.login_time,
+        sls.last_seen_at,
+        sls.client_platform,
+        sls.client_host,
+        sls.agent_version
+      FROM student_lab_sessions sls
+      JOIN students s ON s.usn = sls.usn
+      WHERE sls.logout_time IS NULL
+      ORDER BY s.usn, sls.login_time DESC;
+    `);
+
+    return result.rows.map((row) => {
+      const lastSeenMs = row.last_seen_at ? new Date(row.last_seen_at).getTime() : new Date(row.login_time).getTime();
+      const silentSec = Math.floor((nowMs - lastSeenMs) / 1000);
+      const connectionState = silentSec > staleSeconds ? 'STALE' : 'ACTIVE';
+      return {
+        usn: row.usn,
+        name: row.name,
+        session_id: row.session_id,
+        participation_id: row.participation_id,
+        login_time: row.login_time,
+        last_seen_at: row.last_seen_at,
+        connection_state: connectionState,
+        client_platform: row.client_platform,
+        client_host: row.client_host,
+        agent_version: row.agent_version,
+      };
+    });
+  }
+
+  // Connection history for a student across all sessions.
+  async listConnectionsByStudent(usn) {
+    const result = await this.#pool.query(`
+      SELECT
+        sls.student_lab_id AS connection_id,
+        sls.participation_id,
+        sls.lab_id,
+        lp.lab_session_id,
+        sls.usn,
+        sls.login_time,
+        sls.logout_time,
+        sls.last_seen_at,
+        sls.close_reason,
+        sls.client_platform,
+        sls.client_host,
+        sls.agent_version
+      FROM student_lab_sessions sls
+      LEFT JOIN lab_participations lp ON lp.participation_id = sls.participation_id
+      WHERE sls.usn = $1
+      ORDER BY sls.login_time DESC;
+    `, [usn]);
+    return result.rows;
+  }
+
+  // Connections belonging to a specific participation.
+  async listConnectionsByParticipation(participationId) {
+    const result = await this.#pool.query(`
+      SELECT
+        student_lab_id AS connection_id,
+        participation_id,
+        usn,
+        login_time,
+        logout_time,
+        last_seen_at,
+        close_reason,
+        client_platform,
+        client_host,
+        agent_version
+      FROM student_lab_sessions
+      WHERE participation_id = $1
+      ORDER BY login_time ASC;
+    `, [participationId]);
+    return result.rows;
+  }
+}
+
+module.exports = { ParticipationRepository };

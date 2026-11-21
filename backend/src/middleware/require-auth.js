@@ -39,4 +39,42 @@ function createRequireAuth(tokenService) {
   return createRequireRole(tokenService, TokenRole.TEACHER);
 }
 
-module.exports = { createRequireAuth, createRequireRole };
+// Student routes (requires valid student role AND active connection binding; SEC-03, SEC-04).
+function createRequireStudentAuth(tokenService, participationRepo) {
+  return async (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return next(new AppError(401, 'UNAUTHORIZED', 'Unauthorized'));
+    }
+    const token = authHeader.split(' ')[1];
+    let payload;
+    try {
+      payload = tokenService.verify(token);
+    } catch (error) {
+      const code = error && error.name === 'TokenExpiredError' ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN';
+      return next(new AppError(401, code, 'Invalid or expired token'));
+    }
+    if (!payload || payload.role !== TokenRole.STUDENT) {
+      return next(new AppError(403, 'FORBIDDEN_ROLE', 'Forbidden'));
+    }
+    if (!payload.connection_id) {
+      return next(new AppError(401, 'INVALID_TOKEN', 'Token missing connection binding'));
+    }
+
+    if (participationRepo) {
+      try {
+        const connState = await participationRepo.findConnectionState(payload.connection_id);
+        if (!connState || !connState.isOpen) {
+          return next(new AppError(401, 'REVOKED', 'Connection has been closed or superseded'));
+        }
+      } catch (error) {
+        return next(new AppError(500, 'INTERNAL_ERROR', 'Database error', { cause: error }));
+      }
+    }
+
+    req.user = payload;
+    next();
+  };
+}
+
+module.exports = { createRequireAuth, createRequireRole, createRequireStudentAuth };

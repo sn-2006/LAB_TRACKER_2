@@ -6,16 +6,18 @@
 //   - a teacher without a hash cannot log in until scripts/hash-teacher-passwords.js has run
 //   - unknown login IDs, missing hashes and over-long passwords cost the same bcrypt work as a
 //     real check and give the same generic result
-const { Teacher } = require('../domain/user');
+const { Teacher, Student } = require('../domain/user');
 const { passwordByteLength, MAX_PASSWORD_BYTES } = require('../security/password-hasher');
 
 class AuthService {
   #teacherRepo;
+  #studentRepo;
   #tokenService;
   #hasher;
 
-  constructor({ teacherRepo, tokenService, passwordHasher }) {
+  constructor({ teacherRepo, studentRepo, tokenService, passwordHasher }) {
     this.#teacherRepo = teacherRepo;
+    this.#studentRepo = studentRepo;
     this.#tokenService = tokenService;
     this.#hasher = passwordHasher;
   }
@@ -34,6 +36,27 @@ class AuthService {
 
     const token = this.#tokenService.issueTeacherToken({ teacher_id: row.teacher_id, login_id: row.login_id, name: row.name });
     return { ok: true, token, teacher: { login_id: row.login_id, name: row.name } };
+  }
+
+  // Returns Student domain instance or null. Uses timing-safe burn when missing/inactive/too long.
+  async authenticateStudent(loginId, password) {
+    if (!this.#studentRepo) return null;
+    const row = await this.#studentRepo.findByLoginIdForAuth(loginId);
+    if (!row || !row.password_hash || !row.is_active || passwordByteLength(password) > MAX_PASSWORD_BYTES) {
+      await this.#hasher.burn();
+      return null;
+    }
+    const student = new Student({
+      usn: row.usn,
+      loginId: row.login_id,
+      name: row.name,
+      collegeEmail: row.clg_email,
+      passwordHash: row.password_hash,
+      active: row.is_active,
+    });
+    const verified = await student.verifyPassword(password, this.#hasher);
+    if (!verified) return null;
+    return student;
   }
 }
 

@@ -8,6 +8,7 @@ const { TeacherRepository } = require('./repositories/teacher.repository');
 const { StudentRepository } = require('./repositories/student.repository');
 const { LabSessionRepository } = require('./repositories/lab-session.repository');
 const { StudentSessionRepository } = require('./repositories/student-session.repository');
+const { ParticipationRepository } = require('./repositories/participation.repository');
 const { AttendanceRepository } = require('./repositories/attendance.repository');
 const { HealthRepository } = require('./repositories/health.repository');
 const { LabDefinitionRepository } = require('./repositories/lab-definition.repository');
@@ -19,16 +20,18 @@ const { BcryptPasswordHasher } = require('./security/password-hasher');
 const { LoginRateLimiter } = require('./security/login-rate-limiter');
 const { AuthService } = require('./services/auth.service');
 const { LabSessionService } = require('./services/lab-session.service');
+const { ParticipationService } = require('./services/participation.service');
 const { MonitoringQueryService } = require('./services/monitoring-query.service');
 const { AttendanceService } = require('./services/attendance.service');
 const { LegacyStudentService } = require('./services/legacy-student.service');
 
-const { createRequireAuth } = require('./middleware/require-auth');
+const { createRequireAuth, createRequireStudentAuth } = require('./middleware/require-auth');
 const { createRequestContext } = require('./middleware/request-context');
 const { securityHeaders } = require('./middleware/security-headers');
 const { createErrorHandler } = require('./middleware/error-handler');
 const { createLogger } = require('./utils/logger');
 const { registerAuthRoutes } = require('./routes/auth.routes');
+const { registerAgentRoutes } = require('./routes/agent.routes');
 const { registerHealthRoutes } = require('./routes/health.routes');
 const { registerMonitoringRoutes } = require('./routes/monitoring.routes');
 const { registerLabRoutes } = require('./routes/lab.routes');
@@ -45,6 +48,7 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const studentRepo = new StudentRepository({ pool });
   const labSessionRepo = new LabSessionRepository({ pool });
   const studentSessionRepo = new StudentSessionRepository({ pool });
+  const participationRepo = new ParticipationRepository({ pool });
   const attendanceRepo = new AttendanceRepository({ pool });
   const healthRepo = new HealthRepository({ pool });
   const labDefinitionRepo = new LabDefinitionRepository({ pool });
@@ -54,9 +58,22 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   // --- services ---
   const tokenService = new TokenService({ secret: config.jwtSecret, teacherTtlSeconds: config.teacherTokenTtlSeconds });
   const passwordHasher = new BcryptPasswordHasher({ cost: config.bcryptCost });
-  const authService = new AuthService({ teacherRepo, tokenService, passwordHasher });
+  const authService = new AuthService({ teacherRepo, studentRepo, tokenService, passwordHasher });
   const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo });
-  const monitoringQueryService = new MonitoringQueryService({ studentSessionRepo, logFiles });
+  const participationService = new ParticipationService({
+    authService,
+    labSessionRepo,
+    participationRepo,
+    tokenService,
+    config,
+    clock: () => new Date(now()),
+  });
+  const monitoringQueryService = new MonitoringQueryService({
+    studentSessionRepo,
+    participationRepo,
+    logFiles,
+    config,
+  });
   const attendanceService = new AttendanceService({ attendanceRepo });
   const legacyStudentService = new LegacyStudentService({ studentRepo, labSessionRepo, studentSessionRepo, logFiles });
 
@@ -72,10 +89,18 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const requireAuth = createRequireAuth(tokenService);
+  const requireStudentAuth = createRequireStudentAuth(tokenService, participationRepo);
 
-  // P4-8 (SEC-08, D6): one limiter per process for teacher logins.
+  // P4-8 (SEC-08, D6): one limiter per process for logins.
   const loginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
   registerAuthRoutes(app, { authService, requireAuth, loginRateLimiter, logger });
+  registerAgentRoutes(app, {
+    participationService,
+    requireStudentAuth,
+    loginRateLimiter,
+    logger,
+    now: () => new Date(now()),
+  });
   registerHealthRoutes(app, { healthRepo });
   registerMonitoringRoutes(app, { monitoringQueryService, requireAuth });
   registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger });

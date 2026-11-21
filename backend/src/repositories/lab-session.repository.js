@@ -54,6 +54,51 @@ class LabSessionRepository {
     return result.rows[0] || null;
   }
 
+  async findActiveAt(now) {
+    if (!now) return this.findCurrent();
+    const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+    const result = await this.#pool.query(`
+      SELECT * FROM active_lab_sessions
+      WHERE is_active = TRUE
+        AND $1::TIMESTAMPTZ >= start_time
+        AND $1::TIMESTAMPTZ <= end_time
+      ORDER BY lab_session_id DESC LIMIT 1;
+    `, [at]);
+    return result.rows[0] || null;
+  }
+
+  async findNextAfter(now) {
+    if (!now) return this.findNext();
+    const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+    const result = await this.#pool.query(`
+      SELECT * FROM active_lab_sessions
+      WHERE is_active = TRUE
+        AND start_time > $1::TIMESTAMPTZ
+      ORDER BY start_time ASC LIMIT 1;
+    `, [at]);
+    return result.rows[0] || null;
+  }
+
+  async findById(labSessionId) {
+    const result = await this.#pool.query(`
+      SELECT * FROM active_lab_sessions
+      WHERE lab_session_id = $1;
+    `, [labSessionId]);
+    return result.rows[0] || null;
+  }
+
+  async findEndedNotFinalized(now = new Date()) {
+    const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+    const result = await this.#pool.query(`
+      SELECT * FROM active_lab_sessions
+      WHERE end_time <= $1::TIMESTAMPTZ
+        AND cancelled_at IS NULL
+        AND attendance_finalized_at IS NULL
+      ORDER BY end_time ASC;
+    `, [at]);
+    return result.rows;
+  }
+
   // Used by the legacy student join. KNOWN DEFECT (P2): duplicates the active-window rule of findCurrent — Phase 6.
   async countActiveNow() {
     const result = await this.#pool.query("SELECT COUNT(*) FROM active_lab_sessions WHERE NOW() BETWEEN start_time AND end_time AND is_active = TRUE");

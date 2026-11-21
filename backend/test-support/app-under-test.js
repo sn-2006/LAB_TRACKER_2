@@ -61,6 +61,9 @@ async function startApp(env = {}, options = {}) {
     teacherToken: (claims = {}, options = {}) =>
       jwt.sign({ teacher_id: 1, login_id: 'teacher.demo', name: 'Demo Teacher', role: 'teacher', ...claims }, TEST_SECRET,
         { algorithm: 'HS256', expiresIn: '1h', subject: '1', issuer: 'lab-tracker', audience: 'lab-tracker-api', ...options }),
+    studentToken: (claims = {}, options = {}) =>
+      jwt.sign({ sub: '1XX24CS001', usn: '1XX24CS001', login_id: 'alice', name: 'Alice Smith', role: 'student', connection_id: 101, participation_id: 1, lab_session_id: 1, ...claims }, TEST_SECRET,
+        { algorithm: 'HS256', expiresIn: '1h', issuer: 'lab-tracker', audience: 'lab-tracker-api', ...options }),
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
