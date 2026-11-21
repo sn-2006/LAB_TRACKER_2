@@ -1,8 +1,9 @@
 'use strict';
 // Graceful shutdown (P4-1): stop accepting connections, close the database pool, then exit.
 // A timer forces the exit if open connections (e.g. dashboard keep-alive) do not close in time.
+// `beforePoolEnd` (optional, async): stops background work that uses the pool (Phase 6: expiry timer).
 
-function createShutdown({ server, pool, log = console.log, exit = process.exit, timeoutMs = 10000 }) {
+function createShutdown({ server, pool, log = console.log, exit = process.exit, timeoutMs = 10000, beforePoolEnd = async () => {} }) {
   let started = false;
 
   return function shutdown(signal) {
@@ -19,6 +20,7 @@ function createShutdown({ server, pool, log = console.log, exit = process.exit, 
     if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
     server.close(async () => {
       try {
+        await beforePoolEnd();
         await pool.end();
         clearTimeout(timer);
         exit(0);

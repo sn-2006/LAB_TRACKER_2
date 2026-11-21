@@ -7,6 +7,27 @@ const MAX_LOGIN_ID_LENGTH = 128;
 const MAX_PASSWORD_LENGTH = 1024;
 const LOGGED_LOGIN_ID_LENGTH = 64;
 
+// Optional client description stored with the connection (FR-PC-02). Unknown fields are ignored;
+// known fields must be short strings (SEC-10).
+const CLIENT_FIELDS = Object.freeze({ platform: 64, hostname: 255, shell: 64, agent_version: 64 });
+
+function parseClientInfo(client) {
+  if (client === undefined || client === null) return {};
+  if (typeof client !== 'object' || Array.isArray(client)) {
+    throw new AppError(400, 'VALIDATION', 'client must be an object');
+  }
+  const info = {};
+  for (const [field, maxLength] of Object.entries(CLIENT_FIELDS)) {
+    const value = client[field];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value !== 'string' || value.length > maxLength) {
+      throw new AppError(400, 'VALIDATION', `client.${field} must be a string of at most ${maxLength} characters`);
+    }
+    info[field] = value;
+  }
+  return info;
+}
+
 function registerAgentRoutes(app, { participationService, requireStudentAuth, loginRateLimiter, logger, now = () => new Date() }) {
   /**
    * POST /api/agent/login
@@ -28,7 +49,12 @@ function registerAgentRoutes(app, { participationService, requireStudentAuth, lo
       return next(new AppError(400, 'VALIDATION', 'login_id and password must be strings of reasonable length'));
     }
 
-    const clientInfo = typeof client === 'object' && client !== null ? client : {};
+    let clientInfo;
+    try {
+      clientInfo = parseClientInfo(client);
+    } catch (error) {
+      return next(error);
+    }
 
     const ip = req.socket.remoteAddress;
     const audit = { login_id: login_id.slice(0, LOGGED_LOGIN_ID_LENGTH), ip, correlation_id: req.correlationId };
@@ -100,18 +126,21 @@ function registerAgentRoutes(app, { participationService, requireStudentAuth, lo
    * Body: { reason?: "student_exit" }
    */
   app.post('/api/agent/logout', requireStudentAuth, async (req, res, next) => {
+    // The client may only report its own exit; other close reasons are server-side (FR-PC-13).
+    const given = req.body ? req.body.reason : undefined;
+    if (given !== undefined && given !== null && (typeof given !== 'string' || given.toLowerCase() !== 'student_exit')) {
+      return next(new AppError(400, 'VALIDATION', 'reason must be "student_exit"'));
+    }
     try {
-      const reason = req.body && typeof req.body.reason === 'string' ? req.body.reason : 'STUDENT_EXIT';
       const currentTime = now();
       await participationService.leave({
         claims: req.user,
-        reason,
         now: currentTime,
       });
       logger.info('agent.logout', {
         usn: req.user.usn,
         connection_id: req.user.connection_id,
-        reason,
+        reason: 'STUDENT_EXIT',
         correlation_id: req.correlationId,
       });
       res.status(204).end();

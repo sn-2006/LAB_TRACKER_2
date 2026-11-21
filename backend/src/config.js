@@ -29,6 +29,7 @@ const DEFAULTS = Object.freeze({
   RECONNECT_GRACE_SECONDS: 300,
   HEARTBEAT_STALE_SECONDS: 30,
   LAB_ENDING_WARNING_SECONDS: 120,
+  EXPIRY_INTERVAL_SECONDS: 30,
 });
 
 // backend/ directory and the legacy flat-file log directory (<repo>/sessions), exactly as the
@@ -136,6 +137,12 @@ function parseConfig(env) {
   const reconnectGraceSeconds = parseIntSetting(env, 'RECONNECT_GRACE_SECONDS', { min: 10, max: 3600 }, problems);
   const heartbeatStaleSeconds = parseIntSetting(env, 'HEARTBEAT_STALE_SECONDS', { min: 5, max: 300 }, problems);
   const labEndingWarningSeconds = parseIntSetting(env, 'LAB_ENDING_WARNING_SECONDS', { min: 10, max: 600 }, problems);
+  // 0 disables the expiry timer (tests); otherwise at most 30 s as designed (seq-06 "tick <= 30 s").
+  const expiryIntervalSeconds = parseIntSetting(env, 'EXPIRY_INTERVAL_SECONDS', { min: 0, max: 30 }, problems);
+  // Stale must be detected before the grace period ends (stm-connection: ACTIVE -> STALE -> CLOSED).
+  if (Number.isInteger(heartbeatStaleSeconds) && Number.isInteger(reconnectGraceSeconds) && heartbeatStaleSeconds >= reconnectGraceSeconds) {
+    problems.push('HEARTBEAT_STALE_SECONDS must be smaller than RECONNECT_GRACE_SECONDS');
+  }
 
   // D8: the impersonable legacy endpoints may only be enabled on a loopback-only server.
   if (legacyStudentApi === true && !LOOPBACK_HOSTS.has(host)) {
@@ -157,6 +164,7 @@ function parseConfig(env) {
     reconnectGraceSeconds,
     heartbeatStaleSeconds,
     labEndingWarningSeconds,
+    expiryIntervalSeconds,
     loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),
     // Other connection settings (PGHOST, PGPORT, PGUSER, PGPASSWORD) are read by `pg` itself.
     database: Object.freeze({ database: isSet(env, 'PGDATABASE') ? String(env.PGDATABASE).trim() : DEFAULTS.PGDATABASE }),

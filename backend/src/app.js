@@ -21,6 +21,7 @@ const { LoginRateLimiter } = require('./security/login-rate-limiter');
 const { AuthService } = require('./services/auth.service');
 const { LabSessionService } = require('./services/lab-session.service');
 const { ParticipationService } = require('./services/participation.service');
+const { ExpiryService } = require('./services/expiry.service');
 const { MonitoringQueryService } = require('./services/monitoring-query.service');
 const { AttendanceService } = require('./services/attendance.service');
 const { LegacyStudentService } = require('./services/legacy-student.service');
@@ -76,10 +77,14 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   });
   const attendanceService = new AttendanceService({ attendanceRepo });
   const legacyStudentService = new LegacyStudentService({ studentRepo, labSessionRepo, studentSessionRepo, logFiles });
+  // Phase 6 (seq-06): server-side expiry of stale connections and ended labs. Created here, started by
+  // server.js (never by tests that only build the app).
+  const expiryService = new ExpiryService({ participationRepo, config, logger, clock: () => new Date(now()) });
 
   // --- HTTP ---
   // P4-2: correlation ID + access log, security headers, CORS allow-list (SEC-07), explicit body limit.
   const app = express();
+  app.locals.expiryService = expiryService;
   app.disable('x-powered-by');
   app.use(createRequestContext({ logger, accessLog: config.accessLog }));
   app.use(securityHeaders);
@@ -91,18 +96,22 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const requireAuth = createRequireAuth(tokenService);
   const requireStudentAuth = createRequireStudentAuth(tokenService, participationRepo);
 
-  // P4-8 (SEC-08, D6): one limiter per process for logins.
+  // P4-8 (SEC-08, D6): one limiter per process for teacher logins.
   const loginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
   registerAuthRoutes(app, { authService, requireAuth, loginRateLimiter, logger });
+  // Separate limiter for student (agent) logins: the per-login-ID counters must not be shared with
+  // teacher logins, otherwise failed agent logins using a teacher's login ID would lock that teacher
+  // out of the dashboard (cross-role lockout). Same limits (D6).
+  const agentLoginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
   registerAgentRoutes(app, {
     participationService,
     requireStudentAuth,
-    loginRateLimiter,
+    loginRateLimiter: agentLoginRateLimiter,
     logger,
     now: () => new Date(now()),
   });
   registerHealthRoutes(app, { healthRepo });
-  registerMonitoringRoutes(app, { monitoringQueryService, requireAuth });
+  registerMonitoringRoutes(app, { monitoringQueryService, requireAuth, now: () => new Date(now()) });
   registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger });
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
   // P4-4 (C4, FR-LG-01, D8): legacy student endpoints exist only when explicitly enabled.

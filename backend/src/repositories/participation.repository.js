@@ -102,16 +102,34 @@ class ParticipationRepository {
   }
 
   // Touches last_seen_at for connection and its parent participation. Returns updated connection or null if closed.
-  async touchConnection(connectionId, now = new Date(), client) {
+  // With `notBefore` (now - RECONNECT_GRACE_SECONDS; server-authoritative grace, FR-PC-07/08): a connection
+  // silent since before the cutoff is NOT revived; the same statement closes it as HEARTBEAT_TIMEOUT with
+  // logout_time = last seen time (both parts see one snapshot; their conditions are mutually exclusive).
+  async touchConnection(connectionId, now = new Date(), client, { notBefore } = {}) {
     const executor = client || this.#pool;
     const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
 
-    const result = await executor.query(`
+    const result = notBefore === undefined
+      ? await executor.query(`
       UPDATE student_lab_sessions
       SET last_seen_at = $1
       WHERE student_lab_id = $2 AND logout_time IS NULL
       RETURNING *;
-    `, [nowIso, connectionId]);
+    `, [nowIso, connectionId])
+      : await executor.query(`
+      WITH expired AS (
+        UPDATE student_lab_sessions
+        SET logout_time = COALESCE(last_seen_at, login_time), close_reason = 'HEARTBEAT_TIMEOUT'
+        WHERE student_lab_id = $2 AND logout_time IS NULL
+          AND COALESCE(last_seen_at, login_time) < $3::TIMESTAMPTZ
+        RETURNING student_lab_id
+      )
+      UPDATE student_lab_sessions
+      SET last_seen_at = $1
+      WHERE student_lab_id = $2 AND logout_time IS NULL
+        AND COALESCE(last_seen_at, login_time) >= $3::TIMESTAMPTZ
+      RETURNING *;
+    `, [nowIso, connectionId, new Date(notBefore).toISOString()]);
 
     if (result.rowCount === 0) return null;
     const connection = result.rows[0];
@@ -167,6 +185,8 @@ class ParticipationRepository {
 
   // Server-authoritative stale expiry (FR-PC-08, seq-06-expiry.puml):
   // Closes connections whose last_seen_at < cutoff, setting logout_time = last_seen_at and close_reason = HEARTBEAT_TIMEOUT.
+  // Only agent connections (participation_id set) are expired: legacy flat-file sessions created by
+  // scripts/start_lab.sh never send heartbeats and are left to their own end-session/end-lab flow.
   async closeStaleBefore(cutoff, client) {
     const executor = client || this.#pool;
     const cutoffIso = cutoff instanceof Date ? cutoff.toISOString() : new Date(cutoff).toISOString();
@@ -176,6 +196,7 @@ class ParticipationRepository {
       SET logout_time = COALESCE(last_seen_at, login_time),
           close_reason = 'HEARTBEAT_TIMEOUT'
       WHERE logout_time IS NULL
+        AND participation_id IS NOT NULL
         AND last_seen_at < $1::TIMESTAMPTZ
       RETURNING student_lab_id;
     `, [cutoffIso]);
@@ -184,13 +205,17 @@ class ParticipationRepository {
   }
 
   // Closes all open connections and marks participations closed for an ended lab occurrence.
+  // Times are clamped to the join time: the occurrence end can lie (slightly) before a join when the end
+  // was set by the database clock (legacy end-lab uses NOW()) and the join by the application clock;
+  // without the clamp the CHECK lab_participations_closed_after_joined would reject the update and the
+  // expiry run would fail on that lab at every tick.
   async closeAllForSession(labSessionId, reason = 'LAB_ENDED', at = new Date(), client) {
     const executor = client || this.#pool;
     const atIso = at instanceof Date ? at.toISOString() : new Date(at).toISOString();
 
     const connResult = await executor.query(`
       UPDATE student_lab_sessions
-      SET logout_time = $1, close_reason = $2
+      SET logout_time = GREATEST($1::TIMESTAMPTZ, login_time), close_reason = $2
       WHERE logout_time IS NULL
         AND participation_id IN (
           SELECT participation_id FROM lab_participations WHERE lab_session_id = $3
@@ -200,7 +225,7 @@ class ParticipationRepository {
 
     await executor.query(`
       UPDATE lab_participations
-      SET closed_at = $1
+      SET closed_at = GREATEST($1::TIMESTAMPTZ, first_joined_at)
       WHERE lab_session_id = $2 AND closed_at IS NULL;
     `, [atIso, labSessionId]);
 
@@ -220,7 +245,32 @@ class ParticipationRepository {
     return result.rows;
   }
 
-  // Lists open connections for active participants (for teacher dashboard).
+  // Lab occurrences that have ended (end_time <= now, not cancelled) but still have open participations
+  // or open agent connections: input for the expiry run (seq-06). Bounded: once closed, a session
+  // no longer appears, so the query does not grow with the history of past labs.
+  async findEndedSessionsWithOpenWork(now = new Date(), client) {
+    const executor = client || this.#pool;
+    const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+    const result = await executor.query(`
+      SELECT als.lab_session_id, als.end_time
+      FROM active_lab_sessions als
+      WHERE als.end_time <= $1::TIMESTAMPTZ
+        AND als.cancelled_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM lab_participations lp
+          LEFT JOIN student_lab_sessions sls
+            ON sls.participation_id = lp.participation_id AND sls.logout_time IS NULL
+          WHERE lp.lab_session_id = als.lab_session_id
+            AND (lp.closed_at IS NULL OR sls.student_lab_id IS NOT NULL)
+        )
+      ORDER BY als.end_time ASC;
+    `, [at]);
+    return result.rows;
+  }
+
+  // Lists open agent connections (for the teacher dashboard; FR-TM-01/02). ACTIVE/STALE is derived from
+  // last_seen_at at read time (stm-connection). Legacy flat-file sessions (no participation) are excluded:
+  // they are listed by GET /api/active-sessions.
   async listActiveParticipants(now = new Date(), staleSeconds = 30) {
     const nowMs = new Date(now).getTime();
     const result = await this.#pool.query(`
@@ -229,6 +279,7 @@ class ParticipationRepository {
         s.name,
         sls.student_lab_id AS session_id,
         sls.participation_id,
+        lp.lab_session_id,
         sls.login_time,
         sls.last_seen_at,
         sls.client_platform,
@@ -236,6 +287,7 @@ class ParticipationRepository {
         sls.agent_version
       FROM student_lab_sessions sls
       JOIN students s ON s.usn = sls.usn
+      JOIN lab_participations lp ON lp.participation_id = sls.participation_id
       WHERE sls.logout_time IS NULL
       ORDER BY s.usn, sls.login_time DESC;
     `);
@@ -249,6 +301,7 @@ class ParticipationRepository {
         name: row.name,
         session_id: row.session_id,
         participation_id: row.participation_id,
+        lab_session_id: row.lab_session_id,
         login_time: row.login_time,
         last_seen_at: row.last_seen_at,
         connection_state: connectionState,

@@ -2,140 +2,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { ParticipationService } = require('../../src/services/participation.service');
-const { Student } = require('../../src/domain/user');
 const { AppError } = require('../../src/http/app-error');
 
-class FakeAuthService {
-  constructor(student = null) {
-    this.student = student;
-  }
-  async authenticateStudent(loginId, password) {
-    if (this.student && this.student.loginId === loginId && password === 'correct_pass') {
-      return this.student;
-    }
-    return null;
-  }
-}
-
-class FakeLabSessionRepo {
-  constructor({ active = null, next = null } = {}) {
-    this.active = active;
-    this.next = next;
-  }
-  async findActiveAt() {
-    return this.active;
-  }
-  async findNextAfter() {
-    return this.next;
-  }
-}
-
-class FakeParticipationRepo {
-  constructor() {
-    this.participations = [];
-    this.connections = [];
-    this.nextPartId = 1;
-    this.nextConnId = 100;
-  }
-
-  async withTransaction(work) {
-    return work(this);
-  }
-
-  async closeOpenConnectionsOf(usn, reason, now) {
-    let closed = 0;
-    for (const c of this.connections) {
-      if (c.usn === usn && c.logout_time === null) {
-        c.logout_time = now;
-        c.close_reason = reason;
-        closed++;
-      }
-    }
-    return closed;
-  }
-
-  async findOrCreate({ labSessionId, usn, now }) {
-    let part = this.participations.find((p) => p.lab_session_id === labSessionId && p.usn === usn);
-    if (part) {
-      part.last_seen_at = now;
-      return { participation: part, resumed: true };
-    }
-    part = {
-      participation_id: this.nextPartId++,
-      lab_session_id: labSessionId,
-      usn,
-      first_joined_at: now,
-      last_seen_at: now,
-      closed_at: null,
-    };
-    this.participations.push(part);
-    return { participation: part, resumed: false };
-  }
-
-  async insertConnection({ participationId, usn, labId, clientInfo, now }) {
-    const conn = {
-      student_lab_id: this.nextConnId++,
-      participation_id: participationId,
-      usn,
-      lab_id: labId,
-      login_time: now,
-      last_seen_at: now,
-      logout_time: null,
-      close_reason: null,
-      client_platform: (clientInfo && clientInfo.platform) || null,
-      client_host: (clientInfo && clientInfo.hostname) || null,
-      agent_version: (clientInfo && clientInfo.agent_version) || null,
-    };
-    this.connections.push(conn);
-    return conn;
-  }
-
-  async touchConnection(connectionId, now) {
-    const conn = this.connections.find((c) => c.student_lab_id === connectionId && c.logout_time === null);
-    if (!conn) return null;
-    conn.last_seen_at = now;
-    const part = this.participations.find((p) => p.participation_id === conn.participation_id);
-    if (part) part.last_seen_at = now;
-    return conn;
-  }
-
-  async closeConnection(connectionId, reason, at) {
-    const conn = this.connections.find((c) => c.student_lab_id === connectionId && c.logout_time === null);
-    if (!conn) return null;
-    conn.logout_time = at;
-    conn.close_reason = reason;
-    return conn;
-  }
-
-  async closeStaleBefore(cutoff) {
-    let closed = 0;
-    for (const c of this.connections) {
-      if (c.logout_time === null && new Date(c.last_seen_at).getTime() < new Date(cutoff).getTime()) {
-        c.logout_time = c.last_seen_at;
-        c.close_reason = 'HEARTBEAT_TIMEOUT';
-        closed++;
-      }
-    }
-    return closed;
-  }
-}
-
-class FakeTokenService {
-  issueStudentToken(opts) {
-    return `fake_token_${opts.student.usn}_conn_${opts.connectionId}`;
-  }
-}
-
-function makeStudent(usn = '1XX24CS001', loginId = 'alice') {
-  return new Student({
-    usn,
-    loginId,
-    name: 'Alice Smith',
-    collegeEmail: 'alice@clg.edu',
-    passwordHash: '$2a$10$abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLM',
-    active: true,
-  });
-}
+const { FakeAuthService, FakeLabSessionRepo, FakeParticipationRepo, FakeTokenService, makeStudent } = require('../../test-support/participation-fakes');
 
 test('ParticipationService.joinLab: succeeds when active lab and credentials match', async () => {
   const student = makeStudent();
@@ -297,22 +166,31 @@ test('ParticipationService.heartbeat: touches last_seen_at and derives active, e
     role: 'student',
   };
 
+  // The agent sends heartbeats regularly (every 60 s here, well inside the 300 s grace period);
+  // a connection silent for longer than the grace period is closed instead (see the next test).
+  let last = labStart.getTime();
+  const beatUntil = async (target) => {
+    let st;
+    for (let t = last + 60000; t <= target.getTime(); t += 60000) st = await service.heartbeat({ claims, now: new Date(t) });
+    if (last < target.getTime()) st = await service.heartbeat({ claims, now: target });
+    last = target.getTime();
+    return st;
+  };
+
   // Middle of session -> 'active'
-  const midTime = new Date('2026-11-22T10:30:00Z');
-  const st1 = await service.heartbeat({ claims, now: midTime });
+  const st1 = await beatUntil(new Date('2026-11-22T10:30:00Z'));
   assert.equal(st1.state, 'active');
 
   // Within 120s before end (10:58:30) -> 'ending'
-  const warnTime = new Date('2026-11-22T10:58:30Z');
-  const st2 = await service.heartbeat({ claims, now: warnTime });
+  const st2 = await beatUntil(new Date('2026-11-22T10:58:30Z'));
   assert.equal(st2.state, 'ending');
 
   // After session ends -> 'ended'
   labSessionRepo.active = null;
-  const afterTime = new Date('2026-11-22T11:01:00Z');
-  const st3 = await service.heartbeat({ claims, now: afterTime });
+  const st3 = await beatUntil(new Date('2026-11-22T11:01:00Z'));
   assert.equal(st3.state, 'ended');
 });
+
 
 test('ParticipationService.heartbeat: throws 401 REVOKED when connection is closed or superseded', async () => {
   const student = makeStudent();

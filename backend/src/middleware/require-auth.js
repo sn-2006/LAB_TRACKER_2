@@ -7,6 +7,7 @@
 //   valid token with a different role        -> 403 FORBIDDEN_ROLE "Forbidden"
 const { AppError } = require('../http/app-error');
 const { TokenRole } = require('../services/token.service');
+const { revokedError } = require('../services/participation.service');
 
 function createRequireRole(tokenService, role) {
   if (!Object.values(TokenRole).includes(role)) throw new Error(`Unknown role: ${role}`);
@@ -65,7 +66,7 @@ function createRequireStudentAuth(tokenService, participationRepo) {
       try {
         const connState = await participationRepo.findConnectionState(payload.connection_id);
         if (!connState || !connState.isOpen) {
-          return next(new AppError(401, 'REVOKED', 'Connection has been closed or superseded'));
+          return next(revokedError(connState && connState.closeReason));
         }
       } catch (error) {
         return next(new AppError(500, 'INTERNAL_ERROR', 'Database error', { cause: error }));

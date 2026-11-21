@@ -1,11 +1,16 @@
 'use strict';
 // Teacher monitoring routes (design: MonitoringRoutes). HTTP mapping only; logic in MonitoringQueryService.
 const { AppError, toAppError } = require('../http/app-error');
+const v = require('../validation/validators');
 
-function registerMonitoringRoutes(app, { monitoringQueryService, requireAuth }) {
+const MAX_USN_LENGTH = 32;
+
+function registerMonitoringRoutes(app, { monitoringQueryService, requireAuth, now = () => new Date() }) {
   /**
    * GET /api/active-sessions
-   * List active lab sessions and connected students with real-time logs
+   * List active lab sessions and connected students with real-time logs.
+   * Contract frozen by the approved golden master (legacy flat-file sessions); the agent-based view with
+   * connection state is GET /api/active-participants.
    */
   app.get('/api/active-sessions', requireAuth, async (req, res, next) => {
     try {
@@ -17,30 +22,26 @@ function registerMonitoringRoutes(app, { monitoringQueryService, requireAuth }) 
   });
 
   /**
-   * GET /api/students/:usn/connections
-   * List connection history for a student
+   * GET /api/active-participants
+   * Students currently connected through the agent API, one row per student, with
+   * connection_state ACTIVE | STALE derived from last_seen_at (FR-TM-01/02, stm-connection).
    */
-  app.get('/api/students/:usn/connections', requireAuth, async (req, res, next) => {
-    const { usn } = req.params;
-    if (!usn) return next(new AppError(400, 'VALIDATION', 'usn required'));
+  app.get('/api/active-participants', requireAuth, async (req, res, next) => {
     try {
-      const connections = await monitoringQueryService.getStudentConnectionHistory(usn);
-      res.json(connections);
+      res.json(await monitoringQueryService.listActiveParticipants(now()));
     } catch (error) {
       next(toAppError(error, 'Database query failed'));
     }
   });
 
   /**
-   * GET /api/students/:usn/history
-   * List student history (connections and participations)
+   * GET /api/students/:usn/connections
+   * List connection history for a student (newest first)
    */
-  app.get('/api/students/:usn/history', requireAuth, async (req, res, next) => {
-    const { usn } = req.params;
-    if (!usn) return next(new AppError(400, 'VALIDATION', 'usn required'));
+  app.get('/api/students/:usn/connections', requireAuth, async (req, res, next) => {
     try {
-      const connections = await monitoringQueryService.getStudentConnectionHistory(usn);
-      res.json(connections);
+      const usn = v.string(req.params.usn, 'usn', { maxLength: MAX_USN_LENGTH });
+      res.json(await monitoringQueryService.getStudentConnectionHistory(usn));
     } catch (error) {
       next(toAppError(error, 'Database query failed'));
     }
@@ -48,14 +49,12 @@ function registerMonitoringRoutes(app, { monitoringQueryService, requireAuth }) 
 
   /**
    * GET /api/participations/:id/connections
-   * List all connections belonging to a participation
+   * List all connections belonging to a participation (oldest first)
    */
   app.get('/api/participations/:id/connections', requireAuth, async (req, res, next) => {
-    const id = parseInt(req.params.id, 10);
-    if (!id || id <= 0) return next(new AppError(400, 'VALIDATION', 'invalid participation id'));
     try {
-      const connections = await monitoringQueryService.getParticipationConnections(id);
-      res.json(connections);
+      const id = v.positiveInteger(req.params.id, 'participation id');
+      res.json(await monitoringQueryService.getParticipationConnections(id));
     } catch (error) {
       next(toAppError(error, 'Database query failed'));
     }

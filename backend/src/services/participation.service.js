@@ -3,6 +3,16 @@
 // Implements FR-SA-03..05, FR-PC-01..13, COR C1, SEC-04.
 const { AppError } = require('../http/app-error');
 
+const UNIQUE_VIOLATION = '23505';
+
+// 401 REVOKED with the (lower-case) close reason, so the agent can tell the student why monitoring
+// stopped: superseded, heartbeat_timeout, lab_ended, teacher_ended, student_exit (FR-PC-11/13).
+function revokedError(closeReason) {
+  return new AppError(401, 'REVOKED', 'Connection has been closed or superseded', {
+    extraBody: { close_reason: closeReason ? String(closeReason).toLowerCase() : null },
+  });
+}
+
 class ParticipationService {
   #authService;
   #labSessionRepo;
@@ -48,7 +58,7 @@ class ParticipationService {
     const expSec = Math.floor(labEndTime.getTime() / 1000) + graceSeconds;
     const expiresAt = new Date(expSec * 1000);
 
-    const result = await this.#participationRepo.withTransaction(async (tx) => {
+    const result = await this.#joinWithRetry(async (tx) => {
       // 1. Supersede any open connection of this student
       await this.#participationRepo.closeOpenConnectionsOf(student.usn, 'SUPERSEDED', now, tx);
 
@@ -97,16 +107,35 @@ class ParticipationService {
     };
   }
 
+  // Two concurrent logins of the same student: the partial unique index (one open connection per
+  // student, migration 0006) makes the later INSERT fail with 23505 after the earlier transaction
+  // commits. Retrying runs the whole join again, which then supersedes the connection just opened
+  // (FR-PC-04: the newest login wins, exactly one connection stays open).
+  async #joinWithRetry(work, attempts = 3) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.#participationRepo.withTransaction(work);
+      } catch (error) {
+        if (!(error && error.code === UNIQUE_VIOLATION) || attempt >= attempts) throw error;
+      }
+    }
+  }
+
   // Heartbeat updating connection and participation last-seen timestamps.
-  // Fails with 401 REVOKED if connection was superseded, timed out, or closed.
+  // Fails with 401 REVOKED if connection was superseded, timed out, or closed. A connection silent for
+  // longer than RECONNECT_GRACE_SECONDS is closed by this heartbeat (HEARTBEAT_TIMEOUT) instead of being
+  // revived, even if the expiry run has not reached it yet (FR-PC-07/08).
   async heartbeat({ claims, now = this.#clock() }) {
     if (!claims || !claims.connection_id) {
       throw new AppError(401, 'INVALID_TOKEN', 'Token missing connection binding');
     }
 
-    const touched = await this.#participationRepo.touchConnection(claims.connection_id, now);
+    const graceSeconds = this.#config.reconnectGraceSeconds || 300;
+    const notBefore = new Date(new Date(now).getTime() - graceSeconds * 1000);
+    const touched = await this.#participationRepo.touchConnection(claims.connection_id, now, undefined, { notBefore });
     if (!touched) {
-      throw new AppError(401, 'REVOKED', 'Connection has been closed or superseded');
+      const state = await this.#participationRepo.findConnectionState(claims.connection_id);
+      throw revokedError(state && state.closeReason);
     }
 
     const activeLab = await this.#labSessionRepo.findActiveAt(now);
@@ -130,10 +159,11 @@ class ParticipationService {
     };
   }
 
-  // Student leaves explicitly.
-  async leave({ claims, reason = 'STUDENT_EXIT', now = this.#clock() }) {
+  // Student leaves explicitly. The only reason a client may give is its own exit (FR-SA-09); the other
+  // close reasons are set by the server and cannot be claimed by an agent (FR-PC-13).
+  async leave({ claims, now = this.#clock() }) {
     if (claims && claims.connection_id) {
-      await this.#participationRepo.closeConnection(claims.connection_id, reason, now);
+      await this.#participationRepo.closeConnection(claims.connection_id, 'STUDENT_EXIT', now);
     }
   }
 
@@ -145,4 +175,4 @@ class ParticipationService {
   }
 }
 
-module.exports = { ParticipationService };
+module.exports = { ParticipationService, revokedError };

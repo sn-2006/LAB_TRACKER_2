@@ -67,13 +67,16 @@ async function startBackendCopy({ jwtSecret, env = {} }) {
   // developer's shell are removed; the copy listens on loopback only (never reachable from the LAN).
   // The access log (one line per request) is switched off here so the golden master stays focused on
   // behaviour; it is covered by its own tests (test/http/access-log.test.js).
+  // The expiry timer (Phase 6) is switched off: it would send queries to the fake pool at unpredictable
+  // moments and consume the scripted results of the recorded cases.
   const BACKEND_SETTINGS = ['HOST', 'CORS_ORIGINS', 'LEGACY_STUDENT_API', 'ACCESS_LOG', 'TEACHER_TOKEN_TTL', 'BCRYPT_COST',
-    'LOGIN_RATE_LIMIT_PER_ID', 'LOGIN_RATE_LIMIT_PER_IP', 'LOGIN_RATE_LIMIT_WINDOW_SECONDS'];
+    'LOGIN_RATE_LIMIT_PER_ID', 'LOGIN_RATE_LIMIT_PER_IP', 'LOGIN_RATE_LIMIT_WINDOW_SECONDS',
+    'RECONNECT_GRACE_SECONDS', 'HEARTBEAT_STALE_SECONDS', 'LAB_ENDING_WARNING_SECONDS', 'EXPIRY_INTERVAL_SECONDS'];
   for (const key of Object.keys(process.env)) {
     if (key.startsWith('PG') || BACKEND_SETTINGS.includes(key)) delete process.env[key];
   }
   const port = await findFreePort();
-  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', ACCESS_LOG: 'false', JWT_SECRET: jwtSecret, TZ: 'UTC' }, env);
+  Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1', ACCESS_LOG: 'false', EXPIRY_INTERVAL_SECONDS: '0', JWT_SECRET: jwtSecret, TZ: 'UTC' }, env);
 
   // Capture the HTTP server the app creates so it can be closed after the tests.
   const servers = [];

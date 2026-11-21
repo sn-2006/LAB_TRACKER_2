@@ -21,6 +21,10 @@ const server = app.listen(port, host, () => {
   }
 });
 
-const shutdown = createShutdown({ server, pool });
+// Phase 6 (seq-06): expiry of stale connections and ended labs; EXPIRY_INTERVAL_SECONDS=0 disables it.
+const { expiryService } = app.locals;
+expiryService.start(config.expiryIntervalSeconds);
+
+const shutdown = createShutdown({ server, pool, beforePoolEnd: () => expiryService.stop() });
 process.once('SIGINT', () => shutdown('SIGINT'));
 process.once('SIGTERM', () => shutdown('SIGTERM'));

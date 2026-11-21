@@ -114,6 +114,15 @@ test('rate-limit values must be positive integers', () => {
   assert.equal(problemsOf(base({ LOGIN_RATE_LIMIT_PER_IP: 'x' })).length, 1);
 });
 
+test('Phase 6 connection settings: SRS defaults, ranges, stale < grace, expiry interval 0-30', () => {
+  const c = parseConfig(base());
+  assert.deepEqual([c.heartbeatStaleSeconds, c.reconnectGraceSeconds, c.labEndingWarningSeconds, c.expiryIntervalSeconds], [30, 300, 120, 30]);
+  assert.equal(parseConfig(base({ EXPIRY_INTERVAL_SECONDS: '0' })).expiryIntervalSeconds, 0);
+  assert.equal(problemsOf(base({ EXPIRY_INTERVAL_SECONDS: '31' })).length, 1);
+  assert.match(problemsOf(base({ HEARTBEAT_STALE_SECONDS: '60', RECONNECT_GRACE_SECONDS: '60' }))[0], /smaller than RECONNECT_GRACE_SECONDS/);
+  assert.equal(problemsOf(base({ RECONNECT_GRACE_SECONDS: '5' })).length, 1);
+});
+
 test('all problems are reported together', () => {
   assert.equal(problemsOf({ PORT: 'x', BCRYPT_COST: '1' }).length, 3);
 });
