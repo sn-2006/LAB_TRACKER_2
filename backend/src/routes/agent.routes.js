@@ -28,7 +28,35 @@ function parseClientInfo(client) {
   return info;
 }
 
-function registerAgentRoutes(app, { participationService, requireStudentAuth, loginRateLimiter, logger, now = () => new Date() }) {
+function registerAgentRoutes(app, {
+  participationService, eventIngestionService, requireStudentAuth, loginRateLimiter, logger, now = () => new Date(), eventBatchMaxCount = 100,
+}) {
+  /**
+   * POST /api/agent/events  (Phase 7; seq-02; FR-ED-01..11)
+   * Body: { events: [EventEnvelope] }  (<= EVENT_BATCH_MAX_COUNT events, <= EVENT_BATCH_MAX_BYTES; else 413)
+   * 200 { accepted: [id], duplicate: [id], rejected: [{ event_id, reason }] }
+   */
+  app.post('/api/agent/events', requireStudentAuth, async (req, res, next) => {
+    const events = req.body ? req.body.events : undefined;
+    if (!Array.isArray(events)) return next(new AppError(400, 'VALIDATION', 'events must be an array'));
+    if (events.length > eventBatchMaxCount) {
+      return next(new AppError(413, 'BATCH_TOO_LARGE', `At most ${eventBatchMaxCount} events per batch`));
+    }
+    try {
+      const result = await eventIngestionService.ingest({ claims: req.user, events, receivedAt: now() });
+      logger.info('agent.events', {
+        connection_id: req.user.connection_id,
+        accepted: result.accepted.length,
+        duplicate: result.duplicate.length,
+        rejected: result.rejected.length,
+        correlation_id: req.correlationId,
+      });
+      res.json(result);
+    } catch (error) {
+      next(toAppError(error, 'Event ingestion failed'));
+    }
+  });
+
   /**
    * POST /api/agent/login
    * Student authenticates and joins the active lab occurrence.

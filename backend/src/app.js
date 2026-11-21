@@ -9,6 +9,7 @@ const { StudentRepository } = require('./repositories/student.repository');
 const { LabSessionRepository } = require('./repositories/lab-session.repository');
 const { StudentSessionRepository } = require('./repositories/student-session.repository');
 const { ParticipationRepository } = require('./repositories/participation.repository');
+const { EventRepository } = require('./repositories/event.repository');
 const { AttendanceRepository } = require('./repositories/attendance.repository');
 const { HealthRepository } = require('./repositories/health.repository');
 const { LabDefinitionRepository } = require('./repositories/lab-definition.repository');
@@ -22,6 +23,8 @@ const { AuthService } = require('./services/auth.service');
 const { LabSessionService } = require('./services/lab-session.service');
 const { ParticipationService } = require('./services/participation.service');
 const { ExpiryService } = require('./services/expiry.service');
+const { EventIngestionService } = require('./services/event-ingestion.service');
+const { AppError } = require('./http/app-error');
 const { MonitoringQueryService } = require('./services/monitoring-query.service');
 const { AttendanceService } = require('./services/attendance.service');
 const { LegacyStudentService } = require('./services/legacy-student.service');
@@ -50,6 +53,7 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const labSessionRepo = new LabSessionRepository({ pool });
   const studentSessionRepo = new StudentSessionRepository({ pool });
   const participationRepo = new ParticipationRepository({ pool });
+  const eventRepo = new EventRepository({ pool });
   const attendanceRepo = new AttendanceRepository({ pool });
   const healthRepo = new HealthRepository({ pool });
   const labDefinitionRepo = new LabDefinitionRepository({ pool });
@@ -79,6 +83,7 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const legacyStudentService = new LegacyStudentService({ studentRepo, labSessionRepo, studentSessionRepo, logFiles });
   // Phase 6 (seq-06): server-side expiry of stale connections and ended labs. Created here, started by
   // server.js (never by tests that only build the app).
+  const eventIngestionService = new EventIngestionService({ eventRepo, config, clock: () => new Date(now()) });
   const expiryService = new ExpiryService({ participationRepo, config, logger, clock: () => new Date(now()) });
 
   // --- HTTP ---
@@ -91,6 +96,13 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   // Origins not in the list get no Access-Control-Allow-Origin header. Requests without an Origin
   // header (student agents, curl, server-to-server) are not affected.
   app.use(cors({ origin: [...config.corsOrigins] }));
+  // Phase 7: agent event batches may be larger (EVENT_BATCH_MAX_BYTES, FR-ED-09). Parsed here first; the
+  // global parser below then skips the already-parsed body. Too large -> 413 BATCH_TOO_LARGE.
+  const eventBatchParser = express.json({ limit: config.eventBatchMaxBytes || 524288 });
+  app.use('/api/agent/events', (req, res, next) => eventBatchParser(req, res, (err) => {
+    if (err && err.type === 'entity.too.large') return next(new AppError(413, 'BATCH_TOO_LARGE', 'Event batch too large'));
+    next(err);
+  }));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const requireAuth = createRequireAuth(tokenService);
@@ -105,6 +117,8 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const agentLoginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
   registerAgentRoutes(app, {
     participationService,
+    eventIngestionService,
+    eventBatchMaxCount: config.eventBatchMaxCount || 100,
     requireStudentAuth,
     loginRateLimiter: agentLoginRateLimiter,
     logger,

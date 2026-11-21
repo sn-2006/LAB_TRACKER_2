@@ -30,6 +30,9 @@ const DEFAULTS = Object.freeze({
   HEARTBEAT_STALE_SECONDS: 30,
   LAB_ENDING_WARNING_SECONDS: 120,
   EXPIRY_INTERVAL_SECONDS: 30,
+  EVENT_BATCH_MAX_COUNT: 100,
+  EVENT_BATCH_MAX_BYTES: 524288,
+  EVENT_WINDOW_TOLERANCE_SECONDS: 60,
 });
 
 // backend/ directory and the legacy flat-file log directory (<repo>/sessions), exactly as the
@@ -138,6 +141,10 @@ function parseConfig(env) {
   const heartbeatStaleSeconds = parseIntSetting(env, 'HEARTBEAT_STALE_SECONDS', { min: 5, max: 300 }, problems);
   const labEndingWarningSeconds = parseIntSetting(env, 'LAB_ENDING_WARNING_SECONDS', { min: 10, max: 600 }, problems);
   // 0 disables the expiry timer (tests); otherwise at most 30 s as designed (seq-06 "tick <= 30 s").
+  // Phase 7 event ingestion (FR-ED-06/09; SRS defaults 100 events / 512 KB / 60 s).
+  const eventBatchMaxCount = parseIntSetting(env, 'EVENT_BATCH_MAX_COUNT', { min: 1, max: 1000 }, problems);
+  const eventBatchMaxBytes = parseIntSetting(env, 'EVENT_BATCH_MAX_BYTES', { min: 16384, max: 5242880 }, problems);
+  const eventWindowToleranceSeconds = parseIntSetting(env, 'EVENT_WINDOW_TOLERANCE_SECONDS', { min: 0, max: 3600 }, problems);
   const expiryIntervalSeconds = parseIntSetting(env, 'EXPIRY_INTERVAL_SECONDS', { min: 0, max: 30 }, problems);
   // Stale must be detected before the grace period ends (stm-connection: ACTIVE -> STALE -> CLOSED).
   if (Number.isInteger(heartbeatStaleSeconds) && Number.isInteger(reconnectGraceSeconds) && heartbeatStaleSeconds >= reconnectGraceSeconds) {
@@ -165,6 +172,9 @@ function parseConfig(env) {
     heartbeatStaleSeconds,
     labEndingWarningSeconds,
     expiryIntervalSeconds,
+    eventBatchMaxCount,
+    eventBatchMaxBytes,
+    eventWindowToleranceSeconds,
     loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),
     // Other connection settings (PGHOST, PGPORT, PGUSER, PGPASSWORD) are read by `pg` itself.
     database: Object.freeze({ database: isSet(env, 'PGDATABASE') ? String(env.PGDATABASE).trim() : DEFAULTS.PGDATABASE }),

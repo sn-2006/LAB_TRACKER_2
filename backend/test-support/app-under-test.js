@@ -19,6 +19,16 @@ class ScriptedPool {
   constructor() { this.script = []; this.log = []; }
   reset(script = []) { this.script = script.slice(); this.log = []; }
   on() { return this; }
+  // Transactions (Phase 7 event ingestion): the "client" shares the script and the log of the pool.
+  // BEGIN/COMMIT/ROLLBACK are answered directly: they neither consume scripted results nor appear in the log.
+  async connect() {
+    return {
+      query: (text, params) => (/^\s*(BEGIN|COMMIT|ROLLBACK)\s*;?\s*$/i.test(String(text))
+        ? Promise.resolve({ rows: [], rowCount: 0 })
+        : this.query(text, params)),
+      release() {},
+    };
+  }
   async query(text, params) {
     this.log.push({ text: String(text).replace(/\s+/g, ' ').trim(), params: params === undefined ? null : params });
     const next = this.script.shift();

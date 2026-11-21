@@ -123,6 +123,14 @@ test('Phase 6 connection settings: SRS defaults, ranges, stale < grace, expiry i
   assert.equal(problemsOf(base({ RECONNECT_GRACE_SECONDS: '5' })).length, 1);
 });
 
+test('Phase 7 event settings: SRS defaults and ranges', () => {
+  const c = parseConfig(base());
+  assert.deepEqual([c.eventBatchMaxCount, c.eventBatchMaxBytes, c.eventWindowToleranceSeconds], [100, 524288, 60]);
+  assert.equal(problemsOf(base({ EVENT_BATCH_MAX_COUNT: '0' })).length, 1);
+  assert.equal(problemsOf(base({ EVENT_BATCH_MAX_BYTES: '1000' })).length, 1);
+  assert.equal(parseConfig(base({ EVENT_WINDOW_TOLERANCE_SECONDS: '0' })).eventWindowToleranceSeconds, 0);
+});
+
 test('all problems are reported together', () => {
   assert.equal(problemsOf({ PORT: 'x', BCRYPT_COST: '1' }).length, 3);
 });
