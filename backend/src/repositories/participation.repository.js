@@ -2,6 +2,11 @@
 // Data access for participations and connections (tables lab_participations, student_lab_sessions).
 // Implements change groups D and E (FR-PC-01..09, FR-AT-01).
 
+// Time handling: student_lab_sessions.login_time / logout_time are legacy TIMESTAMP columns (no time zone,
+// TD-18), written by the legacy code with NOW(), i.e. in the server time zone. PostgreSQL silently ignores
+// the offset of an ISO string written to such a column, so every application timestamp written to them is
+// cast to TIMESTAMPTZ first; PostgreSQL then converts it to the server time zone like NOW() (Phase 7 fix of
+// a Phase 6 defect that shifted agent connection times by the UTC offset).
 class ParticipationRepository {
   #pool;
 
@@ -74,7 +79,7 @@ class ParticipationRepository {
     const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
     const result = await executor.query(`
       UPDATE student_lab_sessions
-      SET logout_time = $1, close_reason = $2
+      SET logout_time = $1::TIMESTAMPTZ, close_reason = $2
       WHERE usn = $3 AND logout_time IS NULL
       RETURNING student_lab_id;
     `, [nowIso, reason, usn]);
@@ -94,7 +99,7 @@ class ParticipationRepository {
         participation_id, usn, lab_id, login_time, last_seen_at,
         client_platform, client_host, agent_version
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      VALUES ($1, $2, $3, $4::TIMESTAMPTZ, $5, $6, $7, $8)
       RETURNING *;
     `, [participationId, usn, labId, nowIso, nowIso, platform, host, version]);
 
@@ -152,7 +157,7 @@ class ParticipationRepository {
 
     const result = await executor.query(`
       UPDATE student_lab_sessions
-      SET logout_time = $1, close_reason = $2
+      SET logout_time = $1::TIMESTAMPTZ, close_reason = $2
       WHERE student_lab_id = $3 AND logout_time IS NULL
       RETURNING *;
     `, [atIso, reason, connectionId]);

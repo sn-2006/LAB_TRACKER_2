@@ -59,6 +59,23 @@ describe('connection lifecycle (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TE
       VALUES (1, NOW() - INTERVAL '30 minutes', NOW() + INTERVAL '90 minutes', TRUE) RETURNING lab_session_id`))[0].lab_session_id;
   });
 
+  test('connection times are stored as the real instant (TIMESTAMP columns, server time zone)', async () => {
+    const t0 = new Date();
+    const j = await join('alice', t0);
+    const c = await conn(j.connection_id);
+    assert.ok(Math.abs(c.login_time.getTime() - t0.getTime()) < 1000, `login_time shifted by ${(c.login_time - t0) / 60000} min`);
+    // Same convention as rows written by the legacy code with NOW().
+    const legacy = (await q("INSERT INTO student_lab_sessions (usn, lab_id, login_time) VALUES ('1XX24CS003', 1, NOW()) RETURNING login_time"))[0];
+    assert.ok(Math.abs(legacy.login_time.getTime() - c.login_time.getTime()) < 5000);
+    const t1 = new Date(t0.getTime() + 1000);
+    await service.leave({ claims: { connection_id: j.connection_id }, now: t1 });
+    assert.equal((await conn(j.connection_id)).logout_time.getTime(), t1.getTime());
+    const second = await join('alice', at(5000));
+    const third = await join('alice', at(6000));
+    assert.ok(Math.abs((await conn(second.connection_id)).logout_time.getTime() - at(6000).getTime()) < 1000, 'superseded time');
+    assert.ok(third.connection_id);
+  });
+
   test('stale within grace: a heartbeat revives the SAME connection (FR-PC-07)', async () => {
     const j = await join('alice', at(0));
     const s = await service.heartbeat({ claims: { connection_id: j.connection_id, lab_session_id: labId }, now: at((GRACE - 1) * 1000) });
