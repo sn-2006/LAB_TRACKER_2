@@ -1,0 +1,16 @@
+{
+  "name": "lab-tracker-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lab Tracker student monitoring agent: records commands typed in the agent-launched shell and file changes (metadata only) in the lab workspace during an active lab session",
+  "bin": {
+    "lab-agent": "bin/lab-agent.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bin/lab-agent.js",
+    "test": "node --test"
+  }
+}
