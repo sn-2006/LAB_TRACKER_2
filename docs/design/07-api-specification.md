@@ -27,6 +27,11 @@ Status legend: **K** kept contract (fields may be added, never removed; NFR-COMP
 | N | `GET /api/labs/:id` | teacher | — | 200 `{session, attendance, participants:[...]}` | 404 | HistoryService.getSessionDetail | FR-HI-02 |
 | N | `GET /api/students` | teacher | `?q=` | 200 `[{usn, name, login_id}]` | — | HistoryService.searchStudents | FR-HI-03 |
 | N | `GET /api/students/:usn/history` | teacher | — | 200 `[{lab_session_id, start_time, status, participation_id}]` | 404 | HistoryService.getStudentHistory | FR-HI-04 |
+| N (Phase 6) | `GET /api/active-participants` | teacher | — | 200 `[{usn, name, session_id, participation_id, lab_session_id, login_time, last_seen_at, connection_state: "ACTIVE"\|"STALE", client_platform, client_host, agent_version}]`, one row per student with an open agent connection | 401, 403 | MonitoringQueryService.listActiveParticipants | FR-TM-01/02 |
+| N (Phase 6) | `GET /api/students/:usn/connections` | teacher | `usn` ≤ 32 chars | 200 `[{connection_id, participation_id, lab_session_id, login_time, logout_time, last_seen_at, close_reason, client_*}]` newest first | 400, 401, 403 | MonitoringQueryService.getStudentConnectionHistory | FR-PC-13, FR-HI-04 (connections part) |
+| N (Phase 6) | `GET /api/participations/:id/connections` | teacher | `id` positive integer | 200 same fields, oldest first | 400, 401, 403 | MonitoringQueryService.getParticipationConnections | FR-PC-03/13 |
+
+*Phase 6 note:* `GET /api/active-sessions` keeps its legacy shape (frozen by the approved golden master); the agent view with `connection_state` is `GET /api/active-participants` until both are merged (TD-52). `GET /api/students/:usn/history` is not implemented yet (attendance/history phase).
 
 ## 7.2 Agent API (student role)
 
@@ -36,6 +41,15 @@ Status legend: **K** kept contract (fields may be added, never removed; NFR-COMP
 | `GET /api/agent/status` | — | 200 `{state:"active"|"ending"|"ended", lab_end_time, server_time}` | 401 `REVOKED` (connection closed/superseded), 401 `TOKEN_EXPIRED` | ParticipationService.heartbeat | FR-PC-05..11, FR-ED-07 |
 | `POST /api/agent/events` | `{events:[EventEnvelope]}` (≤ 100 events, ≤ 512 KB) | 200 `{accepted:[id], duplicate:[id], rejected:[{event_id, reason}]}` | 400, 401 `REVOKED`, 413 `BATCH_TOO_LARGE`, 429 | EventIngestionService.ingest | FR-ED-01..11 |
 | `POST /api/agent/logout` | `{reason:"student_exit"}` | 204 | 401 | ParticipationService.leave | FR-SA-09, FR-PC-13 |
+
+*Phase 6 implementation (login, status, logout; event ingestion not yet implemented):*
+- Student token: HS256, `role: "student"`, `sub` = USN, `connection_id`, `participation_id`, `lab_session_id`, `exp` = lab end + `RECONNECT_GRACE_SECONDS`. Every agent request also checks that the bound connection is still open.
+- `401 REVOKED` bodies carry `close_reason`: `superseded`, `heartbeat_timeout`, `lab_ended`, `student_exit` (or `null`).
+- `GET /api/agent/status` closes a connection silent for longer than `RECONNECT_GRACE_SECONDS` (`heartbeat_timeout`) instead of reviving it; within the grace period the same connection resumes.
+- `POST /api/agent/logout`: `reason` is optional and may only be `student_exit` (other values → `400 VALIDATION`); the stored reason is always `STUDENT_EXIT`.
+- `client` on login: optional object; `platform`, `shell`, `agent_version` ≤ 64 chars, `hostname` ≤ 255 chars (else `400`).
+- Agent logins are rate-limited like teacher logins (D6) but with a separate limiter.
+- A server-side expiry run (every `EXPIRY_INTERVAL_SECONDS`, default 30) closes silent connections and the connections/participations of ended labs (`lab_ended`).
 
 **EventEnvelope**: `{event_id: uuid, type: "command.executed"|"file.baseline"|"file.created"|"file.modified"|"file.deleted"|"agent.started"|"agent.stopped"|"monitor.gap", seq: int, occurred_at: ISO, agent_clock_raw: ISO, data: {...}}`. The `data` fields per type are defined in `docs/audit/monitoring-agent-design.md` §3.
 **Rejection reasons:** `OUT_OF_WINDOW`, `MALFORMED`, `UNKNOWN_TYPE`, `PATH_OUTSIDE_WORKSPACE`, `PAYLOAD_TOO_LARGE`.

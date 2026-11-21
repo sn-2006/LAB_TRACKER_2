@@ -62,26 +62,31 @@ IDs reference the detailed audit files (S = backend security, B = backend logic)
 | TD-47 | L | `config.sh` `.env` loader breaks on values with spaces |
 | TD-48 | H | *(found in Phase 3 preparation)* Every shell script has CRLF line endings (`scripts/*.sh`, `test_*.sh`). Git Bash tolerates this (verified). Standard Linux Bash fails on a `#!/bin/bash\r` shebang and `\r` in commands (expected behaviour, not verified on Linux). Fix: `.gitattributes` `*.sh text eol=lf` and renormalise |
 
-## Phase 4 & Phase 5 status (2026-11-19)
+## Phase 4, 5 & 6 status (2026-11-22)
 
-Code status after Phase 4 & 5 (commits on `main` after tag `phase4-complete`). "Live pending" = the code and tools are done, but the live database still needs the approved rollout steps in `docs/operations/migration-runbook.md`.
+Code status after Phase 4, 5 & 6 (Phase 6: commits on `main` after tag `phase5-complete`, see `docs/implementation/phase-6-student-auth.md`). "Live pending" = the code and tools are done, but the live database still needs the approved rollout steps in `docs/operations/migration-runbook.md`.
 
 | ID | Status | How (step) |
 |---|---|---|
 | TD-01 | **Resolved** | No fallback secret; startup validation (P4-1); HS256 pinned, `iss`/`aud`/`role` checked (P4-7) |
 | TD-02 | **Resolved in code; live pending (L5, L7)** | bcrypt only, no plaintext comparison anywhere (P4-6); hashing tool; migrations 0002/0003 |
 | TD-03 | **Resolved** | Session IDs strictly validated; log paths confined to `sessions/` (P4-4) |
-| TD-04 | Open (Phase 6) | Student authentication arrives with the agent API |
-| TD-05 | **Mitigated** | Legacy endpoints disabled by default, loopback-only when enabled, IDs validated, open-session check (P4-4). Still unauthenticated when enabled |
+| TD-04 | **Resolved** | Student authentication with bcrypt (`POST /api/agent/login`), timing-safe burns, student JWT with claims `role: 'student'`, `sub`, `participation_id`, `connection_id`, `lab_session_id` (Phase 6) |
+| TD-05 | **Resolved for modern API** | Modern Agent endpoints require student authentication with connection-bound validation (`createRequireStudentAuth` -> 401 `REVOKED` if closed or superseded). Legacy endpoints remain disabled by default (Phase 6) |
 | TD-06 | **Resolved** | CORS allow-list, security headers, error envelope without internals (P4-2), login rate limit (P4-8) |
-| TD-08 | Open | Frontend unchanged in Phase 4/5 (token still in `localStorage`) |
-| TD-22 | **Resolved in schema** | Partial unique index `student_lab_sessions_one_open_per_student` and `lab_participations(lab_session_id, usn)` (P5, migrations 0005/0006) |
-| TD-31 | **Schema ready (Phase 5)** | Tables `activity_logs` and `file_snapshots` extended with UUID deduplication, event types and timestamps (0007); flat-file ingestion moves in Phase 6/7 |
-| TD-32 | **Resolved in schema** | `lab_participations` links student to lab occurrence; `student_lab_sessions.participation_id` links connection to participation (P5, migrations 0005/0006) |
+| TD-08 | Open | Frontend unchanged in Phase 4/5/6 (token still in `localStorage`) |
+| TD-12 | **Resolved for agent connections** | Reconnection reuses the participation; previous connections superseded atomically; connections silent beyond `RECONNECT_GRACE_SECONDS` are closed (`HEARTBEAT_TIMEOUT`) by the heartbeat itself and by the `ExpiryService` timer; labs that end naturally have their connections and participations closed (`LAB_ENDED`). Legacy flat-file sessions are not expired (they never send heartbeats) |
+| TD-22 | **Resolved** | Partial unique index `student_lab_sessions_one_open_per_student` and atomic transaction in `ParticipationRepository` prevent duplicate open sessions (Phase 5/6) |
+| TD-31 | **Schema ready (Phase 5)** | Tables `activity_logs` and `file_snapshots` extended with UUID deduplication, event types and timestamps (0007); event ingestion arrives in Phase 7 |
+| TD-32 | **Resolved** | `lab_participations` links student to lab occurrence; `student_lab_sessions.participation_id` links connection to participation; handled by `ParticipationRepository` & `ParticipationService` (Phase 5/6) |
 | TD-37 | **Resolved** | Pool errors logged, no exit; graceful shutdown (P4-1) |
 | TD-38 | **Resolved** | `PGDATABASE` honoured (P4-1) |
-| TD-41 | Improved | 299 in-memory tests (`npm test`) + 41 PostgreSQL tests (`npm run test:db`) |
+| TD-41 | Improved | 335 in-memory tests (`npm test`) + 61 PostgreSQL tests (`npm run test:db`, incl. an HTTP end-to-end agent lifecycle) |
 | TD-42 | **Resolved in code; live pending (L3, L4)** | Migration runner, baseline equal to live schema (P4-5); migrations 0000–0009 complete |
 | S7, S9 | **Resolved** | Central error handler (P4-2); parameterised start-lab SQL + static check (P4-3) |
 | TD-49 | **Resolved** | Both golden master candidates (`default` and `legacy-enabled`) reviewed, approved and promoted in commit `dc59318` |
-| TD-50 | Open, low | Rate-limit state is in memory: reset on restart, not shared between processes (single-process deployment) |
+| TD-50 | Open, low | Rate-limit state is in memory: reset on restart, not shared between processes (single-process deployment). Since Phase 6 teacher and agent logins have separate limiters |
+| TD-51 | Open, medium (needs golden approval) | Teacher `POST /api/end-lab` still uses the legacy path (`closeAllOpen`): agent connections it closes get no close reason (FR-PC-10/13 expect `TEACHER_ENDED`) and the occurrence's `ended_at` is not set. The expiry run then closes the participations (`LAB_ENDED`). Fixing it changes the SQL recorded in the approved golden master (`end-lab` cases) → planned with the end-lab semantics fix (roadmap CH-4.6, audit B5) |
+| TD-52 | Open, low (needs golden approval) | `GET /api/active-sessions` keeps its golden-frozen legacy shape; the agent view with `connection_state` is the separate `GET /api/active-participants`. Merge them (API spec §7.1) when the dashboard is updated |
+| TD-53 | Open, low | `backend/test/db/migrations.test.js` (Phase 5) has 450 lines, above the 400-line rule (static check S4). Split when next touched |
+| TD-54 | Open, low | The domain classes `Participation`/`Connection` (Phase 3) are not used by `ParticipationService`, which works on repository rows; the state rules are implemented in SQL and the service. Align or retire in the attendance phase |
