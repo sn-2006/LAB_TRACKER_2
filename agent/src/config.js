@@ -32,11 +32,15 @@ function parseArgs(argv) {
 // Reads one key from a dotenv-style file without interpreting anything else.
 function readDotenvValue(file, key) {
   if (!fs.existsSync(file)) return undefined;
-  for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line.startsWith(`${key}=`)) continue;
-    let v = line.slice(key.length + 1).trim();
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+  // TD-47: tolerates a BOM, `export KEY=...`, spaces around `=`, quotes and an inline ` # comment`.
+  const re = new RegExp(`^(?:export\\s+)?${key}\\s*=\\s*(.*)$`);
+  for (const raw of fs.readFileSync(file, 'utf8').replace(/^﻿/, '').split(/\r?\n/)) {
+    const m = re.exec(raw.trim());
+    if (!m) continue;
+    let v = m[1].trim();
+    const quote = v[0];
+    if ((quote === '"' || quote === "'") && v.indexOf(quote, 1) > 0) v = v.slice(1, v.indexOf(quote, 1));
+    else v = v.replace(/\s+#.*$/, '').trim();
     return v;
   }
   return undefined;

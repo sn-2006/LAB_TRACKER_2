@@ -1,116 +1,38 @@
-#!/bin/bash
-# ============================================================
-#  Lab Monitoring System — Student Session Script
-#  Communicates with central backend only (no local DB needed).
-#  Set LAB_BACKEND_URL env var or edit scripts/config.sh to
-#  point to the teacher's machine IP/port.
-# ============================================================
+#!/usr/bin/env bash
+# Student launcher (Linux, macOS, WSL, Git Bash): starts the Lab Monitoring Agent with a Bash shell.
+#
+#   scripts/start_lab.sh [--backend http://<teacher-ip>:3001] [other lab-agent options]
+#
+# The agent resolves the backend URL itself: --backend, then LAB_BACKEND_URL, then LAB_BACKEND_URL in the
+# repository .env, then http://localhost:3001. Any option is passed through (see --help).
+# The previous flow is kept as scripts/legacy/start_lab_legacy.sh (transition only).
+set -u
 
-# Load central backend URL
+MIN_NODE_MAJOR=20
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BASE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$SCRIPT_DIR/config.sh"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+AGENT="$ROOT_DIR/agent/bin/lab-agent.js"
+NODE_BIN="${LAB_NODE:-node}"
 
-# Ensure sessions directory exists (used for local log file caching)
-mkdir -p "$BASE_DIR/sessions"
-
-# 1. Identify student by OS login
-LOGIN_ID=$(whoami)
-
-# ── START SESSION via API ────────────────────────────────────
-# This single call handles:
-#   - Student lookup (login_id → USN)
-#   - Lab session active check
-#   - Duplicate session prevention
-#   - Session row creation
-#   - Returns: { session_id } or { error }
-# We use a temporary file to separate HTTP body and status code securely on all platforms
-RESPONSE_FILE=$(mktemp)
-HTTP_CODE=$(curl -s -w "%{http_code}" -o "$RESPONSE_FILE" -X POST "$BACKEND_URL/api/start-session" \
-  -H "Content-Type: application/json" \
-  -d "{\"login_id\": \"$LOGIN_ID\"}")
-
-HTTP_BODY=$(cat "$RESPONSE_FILE")
-rm -f "$RESPONSE_FILE"
-
-if [ "$HTTP_CODE" != "200" ]; then
-  ERROR_MSG=$(echo "$HTTP_BODY" | grep -o '"error":"[^"]*"' | cut -d'"' -f4)
-  echo "${ERROR_MSG:-Error: Could not start session (HTTP $HTTP_CODE)}"
-  echo "Debug: HTTP Body: $HTTP_BODY"
-  exit 1
+if ! command -v "$NODE_BIN" >/dev/null 2>&1; then
+  echo "Node.js $MIN_NODE_MAJOR or newer is required but was not found." >&2
+  echo "Install it from https://nodejs.org (LTS) or your package manager, then run this script again." >&2
+  exit 2
 fi
 
-SESSION_ID=$(echo "$HTTP_BODY" | grep -o '"session_id":[0-9]*' | grep -o '[0-9]*')
-
-if [ -z "$SESSION_ID" ]; then
-  echo "Failed to create session (no session_id returned)."
-  echo "Debug: HTTP Code: $HTTP_CODE"
-  echo "Debug: HTTP Body: $HTTP_BODY"
-  exit 1
+NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]' 2>/dev/null)"
+case "$NODE_MAJOR" in
+  ''|*[!0-9]*) echo "Could not determine the Node.js version of '$NODE_BIN'." >&2; exit 2 ;;
+esac
+if [ "$NODE_MAJOR" -lt "$MIN_NODE_MAJOR" ]; then
+  echo "Node.js $MIN_NODE_MAJOR or newer is required (found $("$NODE_BIN" --version))." >&2
+  exit 2
 fi
 
-# 3. Separate Directories: Assign unique directory per user
-USER_DIR="$BASE_DIR/lab_users/$LOGIN_ID"
-mkdir -p "$USER_DIR"
+if [ ! -f "$AGENT" ]; then
+  echo "The lab agent was not found at $AGENT. Run this script from a complete copy of the repository." >&2
+  exit 2
+fi
 
-# 5. Define local log file paths (backend also writes here via API)
-LOG_FILE="$BASE_DIR/sessions/${SESSION_ID}.log"
-COMMAND_LOG="$BASE_DIR/sessions/${SESSION_ID}_commands.log"
-
-# 7. Start file tracking in background pointing to their isolated folder
-"$SCRIPT_DIR/track_files.sh" "$SESSION_ID" "$USER_DIR" "$BACKEND_URL" > "$LOG_FILE" 2>&1 &
-TRACK_PID=$!
-
-echo "Session started (ID: $SESSION_ID)"
-echo "File tracking started..."
-
-# 4. Session Termination (CRITICAL): call API to mark logout
-cleanup() {
-  curl -s -X POST "$BACKEND_URL/api/end-session" \
-    -H "Content-Type: application/json" \
-    -d "{\"session_id\": $SESSION_ID}" > /dev/null 2>&1
-  
-  # Terminate tracking daemon
-  kill $TRACK_PID 2>/dev/null
-  kill $POLLER_PID 2>/dev/null
-}
-
-trap cleanup EXIT SIGINT SIGTERM SIGHUP
-
-# Start natively bound isolated terminal 
-cd "$USER_DIR" || exit 1
-
-touch "$COMMAND_LOG"
-
-# Command logging hook — sends each command to backend API
-RCFILE="$USER_DIR/.bash_init"
-# Use a wrapper function so BACKEND_URL and SESSION_ID are available inside
-cat > "$RCFILE" << BASHRC
-_lab_log_cmd() {
-  local CMD="\$BASH_COMMAND"
-  # Skip internal/trap commands and the logging call itself
-  [[ "\$CMD" == _lab_log_cmd* ]] && return
-  curl -s -X POST "${BACKEND_URL}/api/log-command" \\
-    -H "Content-Type: application/json" \\
-    -d "{\"session_id\": ${SESSION_ID}, \"command\": \$(echo -n \"\$CMD\" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')}" \\
-    > /dev/null 2>&1 &
-}
-trap '_lab_log_cmd' DEBUG
-BASHRC
-
-# --- Background Poller: checks if teacher stopped the session ---
-(
-  while true; do
-    sleep 5
-    CURRENT=$(curl -s "$BACKEND_URL/api/current-lab" 2>/dev/null)
-    # If API returns null or empty, session has ended
-    if [ "$CURRENT" = "null" ] || [ -z "$CURRENT" ]; then
-      echo -e "\n\n[System] Session ended by teacher. Exiting..." > /dev/tty
-      kill -SIGHUP $$ 2>/dev/null
-      exit 0
-    fi
-  done
-) &
-POLLER_PID=$!
-
-bash --rcfile "$RCFILE"
+# --shell bash first so that an explicit --shell given by the user still wins.
+exec "$NODE_BIN" "$AGENT" --shell bash "$@"
