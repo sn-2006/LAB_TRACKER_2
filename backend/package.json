@@ -15,7 +15,8 @@
     "hash-teacher-passwords": "node scripts/hash-teacher-passwords.js",
     "set-password": "node scripts/set-password.js",
     "db-backup": "node scripts/db-backup.js",
-    "db-rehearsal": "node scripts/db-rehearsal.js"
+    "db-rehearsal": "node scripts/db-rehearsal.js",
+    "cleanup-legacy-data": "node scripts/cleanup-legacy-data.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
