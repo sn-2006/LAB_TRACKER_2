@@ -146,6 +146,8 @@ test('POST /api/agent/login: successful join returns token, connection_id, parti
       rows: [{ lab_session_id: 1, lab_id: 1, start_time: labStart, end_time: labEnd, is_active: true }],
       rowCount: 1,
     },
+    // 2b. per-student join lock (Phase 8, NFR-REL-08)
+    { rows: [{}], rowCount: 1 },
     // 3. closeOpenConnectionsOf (supersede)
     { rows: [], rowCount: 0 },
     // 4. findOrCreate (existing check) -> none
@@ -244,8 +246,8 @@ test('GET /api/agent/status: verifies connection and returns status active', asy
       rows: [
         {
           lab_session_id: 1,
-          start_time: '2026-11-22T10:00:00Z',
-          end_time: '2026-11-22T12:00:00Z',
+          start_time: new Date(Date.now() - 3600000).toISOString(), // relative to now: the state depends on the real clock
+          end_time: new Date(Date.now() + 3600000).toISOString(),
           is_active: true,
         },
       ],

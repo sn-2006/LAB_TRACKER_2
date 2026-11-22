@@ -7,6 +7,11 @@
 // the offset of an ISO string written to such a column, so every application timestamp written to them is
 // cast to TIMESTAMPTZ first; PostgreSQL then converts it to the server time zone like NOW() (Phase 7 fix of
 // a Phase 6 defect that shifted agent connection times by the UTC offset).
+// Monotonic times (Phase 8): concurrent requests take their timestamp before waiting for a lock, so a
+// later-served request may carry an earlier time; last_seen_at and logout_time never move backwards
+// (GREATEST), which also keeps the CHECK lab_participations_time_order satisfied (NFR-REL-08).
+const JOIN_LOCK_NAMESPACE = 74001236;
+
 class ParticipationRepository {
   #pool;
 
@@ -38,6 +43,13 @@ class ParticipationRepository {
     }
   }
 
+  // Phase 8 (NFR-REL-08): serialises concurrent joins of the SAME student for the rest of the transaction
+  // (two-key advisory lock: project namespace + hash of the USN). Other students are not blocked.
+  async lockStudent(usn, client) {
+    const executor = client || this.#pool;
+    await executor.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [JOIN_LOCK_NAMESPACE, usn]);
+  }
+
   // Finds existing participation or creates a new one for (lab_session_id, usn).
   // Returns { participation, resumed: boolean }.
   async findOrCreate({ labSessionId, usn, now = new Date() }, client) {
@@ -51,7 +63,7 @@ class ParticipationRepository {
 
     if (existing.rowCount > 0) {
       const updated = await executor.query(
-        'UPDATE lab_participations SET last_seen_at = $1 WHERE participation_id = $2 RETURNING *',
+        'UPDATE lab_participations SET last_seen_at = GREATEST(last_seen_at, $1::TIMESTAMPTZ) WHERE participation_id = $2 RETURNING *',
         [nowIso, existing.rows[0].participation_id]
       );
       return { participation: updated.rows[0], resumed: true };
@@ -61,7 +73,7 @@ class ParticipationRepository {
       INSERT INTO lab_participations (lab_session_id, usn, first_joined_at, last_seen_at)
       VALUES ($1, $2, $3, $3)
       ON CONFLICT (lab_session_id, usn) DO UPDATE
-        SET last_seen_at = EXCLUDED.last_seen_at
+        SET last_seen_at = GREATEST(lab_participations.last_seen_at, EXCLUDED.last_seen_at)
       RETURNING *;
     `, [labSessionId, usn, nowIso]);
 
@@ -79,7 +91,7 @@ class ParticipationRepository {
     const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
     const result = await executor.query(`
       UPDATE student_lab_sessions
-      SET logout_time = $1::TIMESTAMPTZ, close_reason = $2
+      SET logout_time = GREATEST($1::TIMESTAMPTZ, login_time::TIMESTAMPTZ), close_reason = $2
       WHERE usn = $3 AND logout_time IS NULL
       RETURNING student_lab_id;
     `, [nowIso, reason, usn]);
@@ -117,7 +129,7 @@ class ParticipationRepository {
     const result = notBefore === undefined
       ? await executor.query(`
       UPDATE student_lab_sessions
-      SET last_seen_at = $1
+      SET last_seen_at = GREATEST(last_seen_at, $1::TIMESTAMPTZ)
       WHERE student_lab_id = $2 AND logout_time IS NULL
       RETURNING *;
     `, [nowIso, connectionId])
@@ -130,7 +142,7 @@ class ParticipationRepository {
         RETURNING student_lab_id
       )
       UPDATE student_lab_sessions
-      SET last_seen_at = $1
+      SET last_seen_at = GREATEST(last_seen_at, $1::TIMESTAMPTZ)
       WHERE student_lab_id = $2 AND logout_time IS NULL
         AND COALESCE(last_seen_at, login_time) >= $3::TIMESTAMPTZ
       RETURNING *;
@@ -142,7 +154,7 @@ class ParticipationRepository {
     if (connection.participation_id) {
       await executor.query(`
         UPDATE lab_participations
-        SET last_seen_at = $1
+        SET last_seen_at = GREATEST(last_seen_at, $1::TIMESTAMPTZ)
         WHERE participation_id = $2;
       `, [nowIso, connection.participation_id]);
     }
@@ -157,7 +169,7 @@ class ParticipationRepository {
 
     const result = await executor.query(`
       UPDATE student_lab_sessions
-      SET logout_time = $1::TIMESTAMPTZ, close_reason = $2
+      SET logout_time = GREATEST($1::TIMESTAMPTZ, login_time::TIMESTAMPTZ), close_reason = $2
       WHERE student_lab_id = $3 AND logout_time IS NULL
       RETURNING *;
     `, [atIso, reason, connectionId]);

@@ -14,9 +14,13 @@ class StudentSessionRepository {
         s.usn,
         s.name,
         sls.student_lab_id AS session_id,
-        sls.login_time
+        sls.login_time,
+        sls.participation_id,
+        lp.lab_session_id,
+        sls.last_seen_at
       FROM student_lab_sessions sls
       JOIN students s ON s.usn = sls.usn
+      LEFT JOIN lab_participations lp ON lp.participation_id = sls.participation_id
       WHERE sls.logout_time IS NULL
       ORDER BY s.usn, sls.login_time DESC;
     `);
@@ -57,13 +61,17 @@ class StudentSessionRepository {
     await this.#pool.query("UPDATE student_lab_sessions SET logout_time = NOW() WHERE student_lab_id = $1", [sessionId]);
   }
 
-  // KNOWN DEFECT (B5/TD-13): closes ALL open sessions, not only those of the ended lab — Phase 6.
-  async closeAllOpen() {
-    await this.#pool.query(`
+  // Phase 8 (FR-LM-06, B5/TD-13 fixed): when a teacher ends a lab, agent connections are closed through
+  // ParticipationRepository.closeAllForSession (that occurrence only). Legacy flat-file sessions have no
+  // link to an occurrence; the ones still open are closed here (TEACHER_ENDED), as the old flow did.
+  async closeOpenLegacy(at) {
+    const result = await this.#pool.query(`
       UPDATE student_lab_sessions
-      SET logout_time = NOW()
-      WHERE logout_time IS NULL;
-    `);
+      SET logout_time = $1::TIMESTAMPTZ, close_reason = 'TEACHER_ENDED'
+      WHERE logout_time IS NULL AND participation_id IS NULL
+      RETURNING student_lab_id;
+    `, [new Date(at).toISOString()]);
+    return result.rowCount;
   }
 }
 

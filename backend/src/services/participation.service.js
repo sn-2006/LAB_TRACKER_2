@@ -59,6 +59,9 @@ class ParticipationService {
     const expiresAt = new Date(expSec * 1000);
 
     const result = await this.#joinWithRetry(async (tx) => {
+      // 0. One join per student at a time (NFR-REL-08); the newest login wins.
+      if (typeof this.#participationRepo.lockStudent === 'function') await this.#participationRepo.lockStudent(student.usn, tx);
+
       // 1. Supersede any open connection of this student
       await this.#participationRepo.closeOpenConnectionsOf(student.usn, 'SUPERSEDED', now, tx);
 

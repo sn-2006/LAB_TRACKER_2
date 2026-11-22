@@ -40,6 +40,17 @@ class SessionLogFiles {
     return this.#pathFor(sessionId, '.log');
   }
 
+  // Phase 8 (NFR-PERF-08, TD-34): asynchronous read for request handlers; '' when the file does not exist.
+  async readIfExistsAsync(filePath) {
+    this.#assertInside(filePath);
+    try {
+      return await fs.promises.readFile(filePath, 'utf-8');
+    } catch (error) {
+      if (error && error.code === 'ENOENT') return '';
+      throw error;
+    }
+  }
+
   readIfExists(filePath) {
     this.#assertInside(filePath);
     return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '';

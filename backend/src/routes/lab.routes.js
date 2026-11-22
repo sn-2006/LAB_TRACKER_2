@@ -8,8 +8,9 @@
 const { AppError, toAppError } = require('../http/app-error');
 const v = require('../validation/validators');
 
-// Input sanity bound for a single lab (24 h). The business limit MAX_LAB_MINUTES (FR-LM-03) is Phase 6.
-const MAX_DURATION_MINUTES = 1440;
+// Type/sanity bound only; the business limit MAX_LAB_MINUTES (FR-LM-03, default 480) is enforced by
+// LabSessionService with code INVALID_DURATION.
+const MAX_DURATION_MINUTES = 100000;
 
 // P4-8 (SEC-13): lab start and end are logged with the acting teacher's ID.
 function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger }) {
@@ -76,7 +77,7 @@ function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdju
     try {
       const minutes = v.positiveInteger(duration, 'duration', { max: MAX_DURATION_MINUTES });
       const scheduledStart = v.optionalIsoDateTime(scheduled_start, 'scheduled_start');
-      const { session, status } = await labSessionService.startOrSchedule({ duration: minutes, scheduledStart });
+      const { session, status } = await labSessionService.startOrSchedule({ duration: minutes, scheduledStart, teacherId: req.user.teacher_id });
       logger.info('lab.start', {
         teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, status, correlation_id: req.correlationId,
       });
@@ -88,15 +89,19 @@ function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdju
 
   /**
    * POST /api/end-lab
-   * Terminate current or upcoming session (early cancellation)
+   * Ends the running occurrence early, or cancels a scheduled one (FR-LM-06/07).
+   * Body (optional): { lab_session_id } - default: the running occurrence, else the next scheduled one.
+   * 200 { message, session } (session null when there was nothing to end); 404 NO_SESSION; 409 INVALID_STATE.
    */
   app.post('/api/end-lab', requireAuth, async (req, res, next) => {
     try {
-      const session = await labSessionService.endCurrent();
-      logger.info('lab.end', {
+      const raw = req.body ? req.body.lab_session_id : undefined;
+      const labSessionId = v.isAbsent(raw) ? null : v.positiveInteger(raw, 'lab_session_id');
+      const { session, action } = await labSessionService.endOrCancel({ labSessionId });
+      logger.info(action === 'cancelled' ? 'lab.cancel' : 'lab.end', {
         teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, correlation_id: req.correlationId,
       });
-      res.json({ message: 'Lab session ended', session });
+      res.json({ message: action === 'cancelled' ? 'Lab session cancelled' : 'Lab session ended', session });
     } catch (error) {
       next(toAppError(error, 'Failed to end lab session'));
     }

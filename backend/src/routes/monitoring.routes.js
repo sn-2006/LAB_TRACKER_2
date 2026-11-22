@@ -48,6 +48,23 @@ function registerMonitoringRoutes(app, { monitoringQueryService, requireAuth, no
   });
 
   /**
+   * GET /api/participations/:id/events?after=<cursor>&limit=<1..200>   (FR-TM-03..06, NFR-PERF-05)
+   * 200 { events: [TimelineEntry], next_cursor } in receive order; poll again with after=next_cursor.
+   */
+  app.get('/api/participations/:id/events', requireAuth, async (req, res, next) => {
+    try {
+      const id = v.positiveInteger(req.params.id, 'participation id');
+      const limit = v.isAbsent(req.query.limit) ? undefined : v.positiveInteger(req.query.limit, 'limit', { max: 200 });
+      const after = typeof req.query.after === 'string' ? req.query.after : undefined;
+      const timeline = await monitoringQueryService.getTimeline(id, { after, limit });
+      if (!timeline) return next(new AppError(404, 'NOT_FOUND', 'Participation not found'));
+      res.json(timeline);
+    } catch (error) {
+      next(toAppError(error, 'Database query failed'));
+    }
+  });
+
+  /**
    * GET /api/participations/:id/connections
    * List all connections belonging to a participation (oldest first)
    */

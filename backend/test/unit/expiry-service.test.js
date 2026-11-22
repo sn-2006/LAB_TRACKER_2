@@ -31,7 +31,7 @@ test('runOnce: closes stale connections with cutoff = now - grace, then closes e
   const log = logger();
   const svc = new ExpiryService({ participationRepo: repo, config: { reconnectGraceSeconds: 300 }, logger: log });
   const report = await svc.runOnce(new Date('2026-11-22T11:10:00Z'));
-  assert.deepEqual(report, { closedStale: 3, closedByLabEnd: 4, endedSessions: 2 });
+  assert.deepEqual(report, { closedStale: 3, closedByLabEnd: 4, endedSessions: 2, finalized: 0 });
   assert.equal(repo.calls.cutoffs[0].toISOString(), '2026-11-22T11:05:00.000Z');
   assert.deepEqual(repo.calls.closedSessions.map((c) => [c.id, c.reason, c.at, c.tx]), [[7, 'LAB_ENDED', end, 'tx'], [8, 'LAB_ENDED', end, 'tx']]);
   assert.equal(repo.calls.transactions, 2, 'one transaction per lab');
@@ -41,8 +41,21 @@ test('runOnce: closes stale connections with cutoff = now - grace, then closes e
 test('runOnce: quiet when there is nothing to do', async () => {
   const log = logger();
   const svc = new ExpiryService({ participationRepo: fakeRepo(), config: {}, logger: log });
-  assert.deepEqual(await svc.runOnce(new Date()), { closedStale: 0, closedByLabEnd: 0, endedSessions: 0 });
+  assert.deepEqual(await svc.runOnce(new Date()), { closedStale: 0, closedByLabEnd: 0, endedSessions: 0, finalized: 0 });
   assert.equal(log.entries.length, 0);
+});
+
+test('runOnce: freezes the attendance of ended labs after closing them (Phase 8, seq-06 finalise)', async () => {
+  const order = [];
+  const repo = fakeRepo({ ended: [{ lab_session_id: 7, end_time: new Date() }] });
+  const closeAll = repo.closeAllForSession;
+  repo.closeAllForSession = async (...a) => { order.push('close'); return closeAll(...a); };
+  const attendanceService = { finalizeEnded: async (now) => { order.push('finalize'); assert.ok(now instanceof Date); return 2; } };
+  const log = logger();
+  const report = await new ExpiryService({ participationRepo: repo, attendanceService, config: {}, logger: log }).runOnce(new Date());
+  assert.equal(report.finalized, 2);
+  assert.deepEqual(order, ['close', 'finalize']);
+  assert.equal(log.entries[0].finalized, 2);
 });
 
 test('start: runs immediately, then on the interval; a failing run is logged and does not stop the timer', async () => {

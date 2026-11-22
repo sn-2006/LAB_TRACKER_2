@@ -6,20 +6,22 @@
 //   2. for every lab occurrence that has ended (end_time <= now, not cancelled) and still has open
 //      participations or connections: closes them with LAB_ENDED at the occurrence end time (FR-PC-10)
 // STALE needs no write: it is derived from last_seen_at at read time (stm-connection).
-// Attendance finalisation (seq-06 step "finalise") belongs to the attendance phase and is not done here.
+//   3  (Phase 8) freezes the attendance of every ended Phase 8 occurrence (seq-06 "finalise", FR-AT-05)
 // Runs on a timer (EXPIRY_INTERVAL_SECONDS, default 30, <= 30 as designed); runs never overlap, and a
 // failed run is logged and retried at the next tick.
 
 class ExpiryService {
   #participationRepo;
+  #attendanceService;
   #config;
   #logger;
   #clock;
   #timer = null;
   #running = null;
 
-  constructor({ participationRepo, config = {}, logger, clock = () => new Date() }) {
+  constructor({ participationRepo, attendanceService = null, config = {}, logger, clock = () => new Date() }) {
     this.#participationRepo = participationRepo;
+    this.#attendanceService = attendanceService;
     this.#config = config;
     this.#logger = logger;
     this.#clock = clock;
@@ -38,8 +40,10 @@ class ExpiryService {
         this.#participationRepo.closeAllForSession(session.lab_session_id, 'LAB_ENDED', session.end_time, tx));
     }
 
-    const report = { closedStale, closedByLabEnd, endedSessions: ended.length };
-    if (closedStale > 0 || ended.length > 0) this.#logger.info('expiry.run', report);
+    const finalized = this.#attendanceService ? await this.#attendanceService.finalizeEnded(now) : 0;
+
+    const report = { closedStale, closedByLabEnd, endedSessions: ended.length, finalized };
+    if (closedStale > 0 || ended.length > 0 || finalized > 0) this.#logger.info('expiry.run', report);
     return report;
   }
 

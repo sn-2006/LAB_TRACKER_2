@@ -18,6 +18,7 @@ const TEST_SECRET = 'characterisation-test-secret-not-a-real-secret-abcdefghijkl
 // timestamp of structured log lines.
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const LOG_TIME_RE = /"time":"[^"]*"/g;
+const ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 // Teacher token used for `auth: 'valid'` cases: since P4-7 exactly as issued by TokenService
 // (role, sub, iss, aud, HS256). Tokens without these are rejected by the backend.
@@ -28,6 +29,9 @@ function normalise(value, tmpRoot) {
   const variants = [tmpRoot, tmpRoot.split(path.sep).join('/')];
   const walk = (v) => {
     if (typeof v === 'string') {
+      // Phase 8: the application clock is passed as a query parameter (end-lab, attendance); a time within
+      // 24 h of the run is "now". Fixed fixture dates (2020, 2026-01-05, 2099) are far from it.
+      if (ISO_TIME_RE.test(v) && Math.abs(Date.parse(v) - Date.now()) < 24 * 3600 * 1000) return '<NOW>';
       let s = v.replace(UUID_RE, '<UUID>').replace(LOG_TIME_RE, '"time":"<TIME>"');
       for (const t of variants) s = s.split(t).join('<TMP>');
       return s.includes('<TMP>') ? s.replace(/\\/g, '/') : s;

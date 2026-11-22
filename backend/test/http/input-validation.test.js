@@ -18,15 +18,30 @@ async function post(path, body, { auth = true } = {}) {
 }
 
 const row = { lab_session_id: 9, lab_id: 1, start_time: '2099-01-01T10:00:00.000Z', end_time: '2099-01-01T11:00:00.000Z', is_active: true };
+// Phase 8: start-lab = advisory lock, overlap check, insert (in one transaction).
+const startScript = (insertRow) => [{ rows: [{}] }, { rows: [], rowCount: 0 }, { rows: [insertRow] }];
+const insertQuery = () => h.pool.log.find((q) => q.text.startsWith('INSERT INTO active_lab_sessions'));
 
 test('start-lab: invalid duration -> 400 VALIDATION, no query sent', async () => {
-  for (const duration of ['abc', -5, '0', 1.5, '1e3', 1441, { a: 1 }, [60], true]) {
+  for (const duration of ['abc', -5, '0', 1.5, '1e3', 100001, { a: 1 }, [60], true]) {
     h.pool.reset();
     const r = await post('/api/start-lab', { duration });
     assert.equal(r.status, 400, JSON.stringify(duration));
     assert.equal(r.json.code, 'VALIDATION');
     assert.equal(h.pool.log.length, 0);
   }
+});
+
+test('start-lab: duration above MAX_LAB_MINUTES (480) -> 400 INVALID_DURATION, no query sent (FR-LM-03)', async () => {
+  for (const duration of [481, 1441]) {
+    h.pool.reset();
+    const r = await post('/api/start-lab', { duration });
+    assert.equal(r.status, 400);
+    assert.equal(r.json.code, 'INVALID_DURATION');
+    assert.equal(h.pool.log.length, 0);
+  }
+  h.pool.reset(startScript(row));
+  assert.equal((await post('/api/start-lab', { duration: 480, scheduled_start: '2099-01-01T10:00:00Z' })).status, 200, '480 allowed');
 });
 
 test('start-lab: invalid scheduled_start -> 400 VALIDATION, no query sent', async () => {
@@ -41,31 +56,32 @@ test('start-lab: invalid scheduled_start -> 400 VALIDATION, no query sent', asyn
 
 test('start-lab: duration as number or digit string (dashboard number input) is accepted', async () => {
   for (const duration of [60, '60']) {
-    h.pool.reset([{ rows: [row] }]);
+    h.pool.reset(startScript(row));
     const r = await post('/api/start-lab', { duration });
     assert.equal(r.status, 200);
-    assert.deepEqual(h.pool.log[0].params, ['60 minutes', null]);
+    assert.deepEqual(insertQuery().params, ['60 minutes', null, 1], 'duration, start, creating teacher');
   }
 });
 
 test('start-lab SQL is fully parameterised; the start value travels as a parameter', async () => {
-  h.pool.reset([{ rows: [row] }]);
+  h.pool.reset(startScript(row));
   const r = await post('/api/start-lab', { duration: 30, scheduled_start: '2099-01-01T15:30:00+05:30' });
   assert.equal(r.status, 200);
   assert.equal(r.json.status, 'scheduled');
-  const q = h.pool.log[0];
+  const q = insertQuery();
   assert.ok(!q.text.includes('2099'), 'value must not be interpolated into SQL text');
   assert.match(q.text, /COALESCE\(\$2::TIMESTAMPTZ, NOW\(\)\)/);
-  assert.deepEqual(q.params, ['30 minutes', '2099-01-01T10:00:00.000Z']);
+  assert.deepEqual(q.params, ['30 minutes', '2099-01-01T10:00:00.000Z', 1]);
+  for (const other of h.pool.log) assert.ok(!other.text.includes('2099'), 'no interpolation in any query');
 });
 
 test('start-lab: empty/null scheduled_start means "start now" (unchanged)', async () => {
   for (const scheduled_start of [null, '']) {
-    h.pool.reset([{ rows: [{ ...row, start_time: new Date(Date.now() - 1000).toISOString() }] }]);
+    h.pool.reset(startScript({ ...row, start_time: new Date(Date.now() - 1000).toISOString() }));
     const r = await post('/api/start-lab', { duration: 30, scheduled_start });
     assert.equal(r.status, 200);
     assert.equal(r.json.status, 'active');
-    assert.equal(h.pool.log[0].params[1], null);
+    assert.equal(insertQuery().params[1], null);
   }
 });
 

@@ -4,7 +4,7 @@
 //   - client info validated (SEC-10)
 //   - 401 REVOKED carries the close reason (FR-PC-11/13)
 //   - agent and teacher logins use separate rate limiters (no cross-role lockout, SEC-08)
-//   - GET /api/active-participants (FR-TM-01/02); GET /api/students/:usn/history is not a Phase 6 route
+//   - GET /api/active-participants (FR-TM-01/02)
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
@@ -115,6 +115,7 @@ test('the agent login logs success with participation and connection, never the 
   h.pool.reset([
     { rows: [{ usn: '1XX24CS001', name: 'Alice', login_id: 'alice', clg_email: null, password_hash: HASH, is_active: true }], rowCount: 1 },
     { rows: [{ lab_session_id: 1, lab_id: 1, start_time: new Date(Date.now() - 60000).toISOString(), end_time: new Date(Date.now() + 3600000).toISOString(), is_active: true }], rowCount: 1 },
+    { rows: [{}], rowCount: 1 },          // per-student join lock (Phase 8)
     { rows: [], rowCount: 0 },
     { rows: [], rowCount: 0 },
     { rows: [{ participation_id: 5, first_joined_at: new Date().toISOString() }], rowCount: 1 },
@@ -145,7 +146,7 @@ test('GET /api/active-participants: teacher only; returns connection state from 
   assert.equal((await get('/api/active-participants', h.studentToken())).status, 403);
 });
 
-test('connection history routes validate their parameters; /history is not served', async () => {
+test('connection history routes validate their parameters', async () => {
   const t = h.teacherToken();
   for (const id of ['5abc', '0', '-1', '1.5']) {
     h.pool.reset();
@@ -155,5 +156,9 @@ test('connection history routes validate their parameters; /history is not serve
   }
   const long = await get(`/api/students/${'U'.repeat(33)}/connections`, t);
   assert.equal(long.status, 400);
-  assert.equal((await get('/api/students/1XX24CS001/history', t)).status, 404);
+  // Phase 8 (FR-HI-04): /history exists now; an unknown student gives 404.
+  h.pool.reset([{ rows: [], rowCount: 0 }]);
+  const unknown = await get('/api/students/1XX24CS999/history', t);
+  assert.equal(unknown.status, 404);
+  assert.equal((await unknown.json()).code, 'NOT_FOUND');
 });

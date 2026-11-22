@@ -33,6 +33,11 @@ const DEFAULTS = Object.freeze({
   EVENT_BATCH_MAX_COUNT: 100,
   EVENT_BATCH_MAX_BYTES: 524288,
   EVENT_WINDOW_TOLERANCE_SECONDS: 60,
+  MAX_LAB_MINUTES: 480,
+  SCHEDULE_PAST_TOLERANCE_SECONDS: 60,
+  ATTENDANCE_PRESENT_PERCENT: 75,
+  ATTENDANCE_LATE_MINUTES: 10,
+  ATTENDANCE_COUNT_STALE: false,
 });
 
 // backend/ directory and the legacy flat-file log directory (<repo>/sessions), exactly as the
@@ -145,6 +150,12 @@ function parseConfig(env) {
   const eventBatchMaxCount = parseIntSetting(env, 'EVENT_BATCH_MAX_COUNT', { min: 1, max: 1000 }, problems);
   const eventBatchMaxBytes = parseIntSetting(env, 'EVENT_BATCH_MAX_BYTES', { min: 16384, max: 5242880 }, problems);
   const eventWindowToleranceSeconds = parseIntSetting(env, 'EVENT_WINDOW_TOLERANCE_SECONDS', { min: 0, max: 3600 }, problems);
+  // Phase 8: lab lifecycle (FR-LM-03) and attendance policy (FR-AT-02/07; OD-01, OD-03 defaults).
+  const maxLabMinutes = parseIntSetting(env, 'MAX_LAB_MINUTES', { min: 1, max: 1440 }, problems);
+  const schedulePastToleranceSeconds = parseIntSetting(env, 'SCHEDULE_PAST_TOLERANCE_SECONDS', { min: 0, max: 3600 }, problems);
+  const attendancePresentPercent = parseIntSetting(env, 'ATTENDANCE_PRESENT_PERCENT', { min: 0, max: 100 }, problems);
+  const attendanceLateMinutes = parseIntSetting(env, 'ATTENDANCE_LATE_MINUTES', { min: 0, max: 600 }, problems);
+  const attendanceCountStale = parseBoolSetting(env, 'ATTENDANCE_COUNT_STALE', problems);
   const expiryIntervalSeconds = parseIntSetting(env, 'EXPIRY_INTERVAL_SECONDS', { min: 0, max: 30 }, problems);
   // Stale must be detected before the grace period ends (stm-connection: ACTIVE -> STALE -> CLOSED).
   if (Number.isInteger(heartbeatStaleSeconds) && Number.isInteger(reconnectGraceSeconds) && heartbeatStaleSeconds >= reconnectGraceSeconds) {
@@ -175,6 +186,11 @@ function parseConfig(env) {
     eventBatchMaxCount,
     eventBatchMaxBytes,
     eventWindowToleranceSeconds,
+    maxLabMinutes,
+    schedulePastToleranceSeconds,
+    attendancePresentPercent,
+    attendanceLateMinutes,
+    attendanceCountStale,
     loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),
     // Other connection settings (PGHOST, PGPORT, PGUSER, PGPASSWORD) are read by `pg` itself.
     database: Object.freeze({ database: isSet(env, 'PGDATABASE') ? String(env.PGDATABASE).trim() : DEFAULTS.PGDATABASE }),

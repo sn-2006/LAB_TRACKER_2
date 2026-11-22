@@ -40,6 +40,7 @@ const { registerHealthRoutes } = require('./routes/health.routes');
 const { registerMonitoringRoutes } = require('./routes/monitoring.routes');
 const { registerLabRoutes } = require('./routes/lab.routes');
 const { registerAttendanceRoutes } = require('./routes/attendance.routes');
+const { registerHistoryRoutes } = require('./routes/history.routes');
 const { registerLegacyStudentRoutes } = require('./routes/legacy-student.routes');
 
 // Maximum JSON request body (SEC-10). Same value as the Express default, now explicit.
@@ -64,7 +65,10 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const tokenService = new TokenService({ secret: config.jwtSecret, teacherTtlSeconds: config.teacherTokenTtlSeconds });
   const passwordHasher = new BcryptPasswordHasher({ cost: config.bcryptCost });
   const authService = new AuthService({ teacherRepo, studentRepo, tokenService, passwordHasher });
-  const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo });
+  const clock = () => new Date(now());
+  // Phase 8: attendance computed with the domain policy (FR-AT) and frozen when a lab ends.
+  const attendanceService = new AttendanceService({ attendanceRepo, config, clock });
+  const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo, participationRepo, attendanceService, config, clock });
   const participationService = new ParticipationService({
     authService,
     labSessionRepo,
@@ -76,15 +80,16 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const monitoringQueryService = new MonitoringQueryService({
     studentSessionRepo,
     participationRepo,
+    eventRepo,
     logFiles,
     config,
+    clock,
   });
-  const attendanceService = new AttendanceService({ attendanceRepo });
   const legacyStudentService = new LegacyStudentService({ studentRepo, labSessionRepo, studentSessionRepo, logFiles });
   // Phase 6 (seq-06): server-side expiry of stale connections and ended labs. Created here, started by
   // server.js (never by tests that only build the app).
   const eventIngestionService = new EventIngestionService({ eventRepo, config, clock: () => new Date(now()) });
-  const expiryService = new ExpiryService({ participationRepo, config, logger, clock: () => new Date(now()) });
+  const expiryService = new ExpiryService({ participationRepo, attendanceService, config, logger, clock });
 
   // --- HTTP ---
   // P4-2: correlation ID + access log, security headers, CORS allow-list (SEC-07), explicit body limit.
@@ -128,6 +133,7 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   registerMonitoringRoutes(app, { monitoringQueryService, requireAuth, now: () => new Date(now()) });
   registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger });
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
+  registerHistoryRoutes(app, { labSessionService, attendanceService, studentRepo, participationRepo, requireAuth });
   // P4-4 (C4, FR-LG-01, D8): legacy student endpoints exist only when explicitly enabled.
   if (config.legacyStudentApi === true) {
     logger.warn('legacy.enabled', {

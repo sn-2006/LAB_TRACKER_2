@@ -15,7 +15,7 @@ describe('repository SQL (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DAT
   before(async () => {
     pool = poolFor(DB);
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up();
+    await new MigrationRunner({ pool }).up({ to: '0009' }); // Phase 8: inserts write created_by (0004)
     await pool.query("INSERT INTO lab_sessions (lab_id, lab_name) VALUES (1, 'Demo lab')");
   });
   after(async () => { await resetSchema(pool, DB); await pool.end(); });

@@ -14,6 +14,17 @@ class FakePool {
     return this;
   }
 
+  // Transactions (Phase 8: start-lab overlap check, attendance freeze). The client shares the pool's
+  // script and log; BEGIN/COMMIT/ROLLBACK are answered directly (not recorded, no scripted result used).
+  async connect() {
+    return {
+      query: (text, params) => (/^\s*(BEGIN|COMMIT|ROLLBACK)\s*;?\s*$/i.test(String(text))
+        ? Promise.resolve({ rows: [], rowCount: 0 })
+        : this.query(text, params)),
+      release() {},
+    };
+  }
+
   async query(text, params) {
     FakePool.log.push({
       text: String(text).replace(/\s+/g, ' ').trim(),
