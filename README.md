@@ -385,6 +385,18 @@ http://localhost:3001
 
 ---
 
+# Student Monitoring Agent
+
+On the student laptop (Node.js 20 or newer, no packages to install):
+
+```bash
+node agent/bin/lab-agent.js --backend http://<teacher-laptop-ip>:3001
+```
+
+The agent logs in, opens a monitored Bash or PowerShell terminal in `lab_users/<login-id>`, and sends commands and file changes (metadata only, never file contents) to the teacher laptop. What is and is not recorded, and the limitations: `agent/README.md`. Tests: `cd agent && npm test`.
+
+---
+
 # Run Frontend
 
 ```bash

@@ -42,7 +42,9 @@ Status legend: **K** kept contract (fields may be added, never removed; NFR-COMP
 | `POST /api/agent/events` | `{events:[EventEnvelope]}` (≤ 100 events, ≤ 512 KB) | 200 `{accepted:[id], duplicate:[id], rejected:[{event_id, reason}]}` | 400, 401 `REVOKED`, 413 `BATCH_TOO_LARGE`, 429 | EventIngestionService.ingest | FR-ED-01..11 |
 | `POST /api/agent/logout` | `{reason:"student_exit"}` | 204 | 401 | ParticipationService.leave | FR-SA-09, FR-PC-13 |
 
-*Phase 6 implementation (login, status, logout; event ingestion not yet implemented):*
+*Phase 7 implementation of `POST /api/agent/events`:* student token with an open bound connection; ≤ `EVENT_BATCH_MAX_COUNT` (100) events and ≤ `EVENT_BATCH_MAX_BYTES` (512 KB), else `413 BATCH_TOO_LARGE`; `400` if `events` is not an array. Window: [participation first join − 60 s, lab end + 60 s] (`OUT_OF_WINDOW`). **File events carry metadata only** (`path`, `size`, `sha256` / `last_sha256`, `binary`, optional `hash_skipped`); a `content` field is rejected (`MALFORMED`). Ids already stored (either table) or repeated in the batch are `duplicate`. `agent_clock_raw` is accepted but not stored.
+
+*Phase 6 implementation (login, status, logout):*
 - Student token: HS256, `role: "student"`, `sub` = USN, `connection_id`, `participation_id`, `lab_session_id`, `exp` = lab end + `RECONNECT_GRACE_SECONDS`. Every agent request also checks that the bound connection is still open.
 - `401 REVOKED` bodies carry `close_reason`: `superseded`, `heartbeat_timeout`, `lab_ended`, `student_exit` (or `null`).
 - `GET /api/agent/status` closes a connection silent for longer than `RECONNECT_GRACE_SECONDS` (`heartbeat_timeout`) instead of reviving it; within the grace period the same connection resumes.

@@ -2,6 +2,8 @@
 
 Status: proposed, not implemented. Implements decisions D1–D11 in `final-architecture-decision.md`.
 
+> **Phase 7 status (2026-11-22): implemented** in `agent/` (see `docs/implementation/phase-7-agent.md`). Deviation: file events carry **metadata only** (path, size, SHA-256, binary flag); the content capture described in §3 and §6 was not implemented by decision, and the server refuses a `content` field.
+
 ## 1. Form factor
 
 The eight requested responsibilities become **one Node.js process** with eight small modules. Only the student's shell runs as a separate process, a child of the agent. There are no daemons, services or extra processes.
