@@ -8,7 +8,8 @@
 //   fingerprint --check         compare the catalogue with migrations/0000_baseline.fingerprint.json
 // Commands that change the database (require --yes; non-"_test" databases also --backup-verified):
 //   baseline                    record 0000 on an EXISTING database whose catalogue matches the fingerprint
-//   up [--to NNNN]              apply pending migrations (manual ones only when named with --to)
+//   up [--to NNNN] [--skip-manual]  apply pending migrations (manual ones only when --to includes them;
+//                                   --skip-manual leaves them pending and applies the later ones)
 //   down [--steps N]            revert the most recent N migrations (default 1)
 // Maintenance (test databases only):
 //   fingerprint --write         regenerate the fingerprint file from a database built by 0000 alone
@@ -52,7 +53,7 @@ async function main(argv) {
         return s.migrations.some((m) => /MISMATCH|MISSING/.test(m.state)) ? 1 : 0;
       }
       case 'plan': {
-        const pending = await runner.plan({ to });
+        const pending = await runner.plan({ to, skipManual: flags['skip-manual'] === true });
         if (pending.length === 0) console.log('Nothing to apply.');
         for (const m of pending) {
           console.log(`  would apply ${m.version}_${m.name}`);
@@ -77,7 +78,7 @@ async function main(argv) {
         await runner.baseline({ expectedFingerprint: JSON.parse(fs.readFileSync(FINGERPRINT_FILE, 'utf8')) });
         return 0;
       case 'up': {
-        const applied = await runner.up({ to });
+        const applied = await runner.up({ to, skipManual: flags['skip-manual'] === true });
         console.log(applied.length ? `Applied ${applied.length} migration(s).` : 'Nothing to apply.');
         return 0;
       }

@@ -4,7 +4,8 @@
 // Files in backend/migrations/:   NNNN_name.up.sql  [+ NNNN_name.down.sql]
 // Header directives (first lines):
 //   -- migrate:irreversible   no down migration (e.g. the baseline)
-//   -- migrate:manual         never applied implicitly; `up` must name it with `to`
+//   -- migrate:manual         never applied implicitly: `up` stops before it unless `to` includes it;
+//                             `up` with skipManual leaves it pending and applies the later ones (Phase 8)
 // Bookkeeping: table schema_migrations(version, name, checksum, applied_at, applied_by, baseline).
 // Safety:
 //   - every migration runs in its own transaction with lock_timeout and statement_timeout
@@ -144,7 +145,8 @@ class MigrationRunner {
     const appliedSet = new Set(applied.map((r) => r.version));
     const lastApplied = applied.length ? applied[applied.length - 1].version : null;
     for (const m of this.#migrations) {
-      if (lastApplied && m.version < lastApplied && !appliedSet.has(m.version)) {
+      // A manual migration may stay pending below applied ones (Phase 8: 0003 runs last in the rollout).
+      if (lastApplied && m.version < lastApplied && !appliedSet.has(m.version) && !m.manual) {
         throw new MigrationError('GAP', `Migration ${m.version} is pending but a later version is already applied`);
       }
     }
@@ -198,18 +200,18 @@ class MigrationRunner {
   }
 
   // Read-only: what `up` would apply.
-  async plan({ to } = {}) {
+  async plan({ to, skipManual = false } = {}) {
     const client = await this.#pool.connect();
     try {
       const applied = await this.#applied(client);
       this.#verifyHistory(applied);
-      return this.#pending(applied, to);
+      return this.#pending(applied, to, skipManual);
     } finally {
       client.release();
     }
   }
 
-  #pending(applied, to) {
+  #pending(applied, to, skipManual = false) {
     const done = new Set(applied.map((r) => r.version));
     if (to !== undefined && !this.#migrations.some((m) => m.version === to)) {
       throw new MigrationError('UNKNOWN_TARGET', `No migration with version ${to}`);
@@ -218,8 +220,13 @@ class MigrationRunner {
     for (const m of this.#migrations) {
       if (done.has(m.version)) continue;
       if (to !== undefined && m.version > to) break;
-      // A manual migration is applied only when it is the explicit target or lies before it.
-      if (m.manual && (to === undefined || m.version > to)) break;
+      // A manual migration is applied only when an explicit target includes it (--to). Without a target,
+      // `up` stops before it, or with skipManual leaves it pending and continues (Phase 8 rollout order).
+      // With skipManual it is applied only when `to` names it exactly.
+      if (m.manual && to !== m.version) {
+        if (skipManual) continue;
+        if (to === undefined) break;
+      }
       pending.push(m);
     }
     return pending;
@@ -258,14 +265,14 @@ class MigrationRunner {
     });
   }
 
-  async up({ to } = {}) {
+  async up({ to, skipManual = false } = {}) {
     return this.#withLockedClient(async (client) => {
       const applied = await this.#applied(client);
       this.#verifyHistory(applied);
       if (applied.length === 0 && (await this.#userTableCount(client)) > 0) {
         throw new MigrationError('NOT_BASELINED', 'Database has tables but no migration history: run `baseline` first');
       }
-      const pending = this.#pending(applied, to);
+      const pending = this.#pending(applied, to, skipManual);
       for (const m of pending) {
         await client.query('BEGIN');
         try {
@@ -291,7 +298,9 @@ class MigrationRunner {
       const applied = await this.#applied(client);
       this.#verifyHistory(applied);
       const reverted = [];
-      for (const row of applied.slice(-steps).reverse()) {
+      // Most recently applied first (a manual migration applied last is reverted first).
+      const chronological = [...applied].sort((a, b) => (new Date(a.applied_at) - new Date(b.applied_at)) || a.version.localeCompare(b.version));
+      for (const row of chronological.slice(-steps).reverse()) {
         const m = this.#migrations.find((x) => x.version === row.version);
         if (row.baseline || m.irreversible || !m.down) {
           throw new MigrationError('IRREVERSIBLE', `Migration ${m.version}_${m.name} cannot be reverted`);

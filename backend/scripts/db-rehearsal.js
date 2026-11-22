@@ -7,7 +7,7 @@
 // Steps on the scratch database:
 //   1  drop + create the target, pg_restore --exit-on-error
 //   2  fingerprint check against 0000_baseline.fingerprint.json        (read-only)
-//   3  migrate baseline, then migrate up (0001, 0002)                     (L3, L4)
+//   3  migrate baseline, then migrate up --skip-manual (0001, 0002, 0004-0009) (L3, L4)
 //   4  hash-teacher-passwords dry run, --apply, and verification          (L5)
 //   5  with --contract: --clear-plaintext and migrate up --to 0003        (L7)
 //   6  checks: row counts unchanged; every teacher has a verifying hash; status clean
@@ -62,7 +62,7 @@ async function main(argv) {
       if (diff.length > 0) throw new Error('Baseline fingerprint mismatch: the rollout would stop at L3. Investigate before continuing.');
 
       await runner.baseline({ expectedFingerprint: JSON.parse(fs.readFileSync(FINGERPRINT_FILE, 'utf8')) });
-      const applied = await runner.up();
+      const applied = await runner.up({ skipManual: true });
       step(`3  baseline recorded; applied: ${applied.join(', ') || 'none'}`);
 
       const dry = tool('hash-teacher-passwords.js', ['--database', target]);
@@ -76,14 +76,17 @@ async function main(argv) {
         step(`5  --clear-plaintext exit ${clear.status}`);
         for (const line of clear.out.split('\n').filter((l) => /Plaintext cleared/.test(l))) step(`     ${line.trim()}`);
         if (clear.status !== 0) failures++;
-        else step(`   applied: ${(await runner.up({ to: '0003' })).join(', ')}`);
+        else step(`   applied: ${(await runner.up({ to: '0003', skipManual: true })).join(', ')}`);
       } else {
         step('5  contract step skipped (use --contract to rehearse L7)');
       }
 
+      // Pre-existing tables must keep their row counts (NFR-COMP-02); tables created by the migrations
+      // (e.g. lab_participations, attendance_records) are reported separately.
       const after = await rowCounts(pool);
-      delete after.schema_migrations;
-      const same = JSON.stringify(after) === JSON.stringify(before);
+      const same = Object.keys(before).every((t) => after[t] === before[t]);
+      const created = Object.keys(after).filter((t) => !(t in before) && t !== 'schema_migrations');
+      if (created.length) step(`   new tables: ${created.map((t) => `${t} (${after[t]})`).join(', ')}`);
       const t = (await pool.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE password_hash IS NULL)::int AS unhashed,
         count(*) FILTER (WHERE password IS NOT NULL)::int AS plaintext FROM teachers`)).rows[0];
       const status = await runner.status();
