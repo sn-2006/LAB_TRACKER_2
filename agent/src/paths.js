@@ -22,4 +22,19 @@ function relativeInside(workspace, target, platform = process.platform) {
   return impl.relative(ws, t).split(impl.sep).join('/');
 }
 
-module.exports = { toNativePath, relativeInside };
+// CP-10: inside WSL, a workspace on a Windows drive (/mnt/<drive>/...) only sees Windows-side edits through the
+// periodic scan (no inotify events across the 9P mount). Returns the warning text, or null.
+function wslDriveMountWarning(workspace, { platform = process.platform, env = process.env, procVersion } = {}) {
+  if (platform !== 'linux' || typeof workspace !== 'string') return null;
+  let isWsl = Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP);
+  if (!isWsl) {
+    let text = procVersion;
+    if (text === undefined) { try { text = require('fs').readFileSync('/proc/version', 'utf8'); } catch { text = ''; } }
+    isWsl = /microsoft/i.test(text);
+  }
+  if (!isWsl || !/^\/mnt\/[a-zA-Z](\/|$)/.test(path.posix.resolve(workspace))) return null;
+  return 'Note: this workspace is on a Windows drive inside WSL. Changes made from Windows programs are detected only by the '
+    + 'periodic scan (every few seconds). For faster detection, use a folder in the Linux file system (e.g. ~/lab).';
+}
+
+module.exports = { toNativePath, relativeInside, wslDriveMountWarning };

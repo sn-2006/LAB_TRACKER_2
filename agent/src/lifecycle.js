@@ -25,6 +25,7 @@ const { SessionMonitor } = require('./session-monitor');
 const { CommandMonitor } = require('./command-monitor');
 const { FileSystemMonitor, FileStateStore } = require('./fs-monitor');
 const { ShellAdapterFactory, ShellProcess } = require('./shell');
+const { wslDriveMountWarning } = require('./paths');
 
 const REVOKED_MESSAGES = Object.freeze({
   superseded: 'You logged in again elsewhere; this session was closed.',
@@ -129,6 +130,8 @@ class MonitoringAgent {
     this.#io.print('Secrets written inside command lines are masked where recognised (best effort).');
     this.#io.print('Type "exit" to leave the lab session.');
     this.#io.print('======================================================');
+    const wsl = wslDriveMountWarning(workspace);
+    if (wsl) this.#io.print(wsl);
     this.#io.print('');
   }
 

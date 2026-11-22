@@ -130,3 +130,15 @@ test('start_lab.ps1 / start_lab.cmd: too old or missing Node.js exits 2; real No
   assert.equal(viaCmd.status, 0, viaCmd.stderr);
   assert.match(viaCmd.stdout, /\d+\.\d+\.\d+/);
 });
+
+test('CP-10: WSL workspace on a Windows drive gets a warning; other cases do not', () => {
+  const { wslDriveMountWarning } = require('../src/paths');
+  const wsl = { platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu' } };
+  assert.match(wslDriveMountWarning('/mnt/c/Users/s/lab', wsl), /Windows drive inside WSL/);
+  assert.match(wslDriveMountWarning('/mnt/d', wsl), /periodic scan/);
+  assert.match(wslDriveMountWarning('/mnt/c/x', { platform: 'linux', env: {}, procVersion: 'Linux version 5.15.0-microsoft-standard-WSL2' }), /WSL/);
+  assert.equal(wslDriveMountWarning('/home/s/lab', wsl), null, 'Linux file system');
+  assert.equal(wslDriveMountWarning('/mnt/data/lab', wsl), null, 'not a drive letter mount');
+  assert.equal(wslDriveMountWarning('/mnt/c/x', { platform: 'linux', env: {}, procVersion: 'Linux version 6.8.0-generic' }), null, 'native Linux');
+  assert.equal(wslDriveMountWarning('C:\lab', { platform: 'win32', env: { WSL_DISTRO_NAME: 'x' } }), null, 'Windows');
+});
