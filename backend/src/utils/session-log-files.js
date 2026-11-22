@@ -51,6 +51,7 @@ class SessionLogFiles {
     }
   }
 
+  // Synchronous variants: tests/tools only, never in request handlers (NFR-PERF-08 static check).
   readIfExists(filePath) {
     this.#assertInside(filePath);
     return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '';
@@ -59,6 +60,12 @@ class SessionLogFiles {
   appendLine(filePath, text) {
     this.#assertInside(filePath);
     fs.appendFileSync(filePath, text + '\n');
+  }
+
+  // Phase 8 (NFR-PERF-08): asynchronous append used by the legacy log endpoints.
+  async appendLineAsync(filePath, text) {
+    this.#assertInside(filePath);
+    await fs.promises.appendFile(filePath, text + '\n');
   }
 
   #pathFor(sessionId, suffix) {

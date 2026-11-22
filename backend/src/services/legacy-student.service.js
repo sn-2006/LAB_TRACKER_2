@@ -58,14 +58,14 @@ class LegacyStudentService {
   async logCommand(sessionId, command) {
     const state = await this.#sessionState(sessionId);
     if (state !== 'OPEN') return { outcome: state };
-    this.#logFiles.appendLine(this.#logFiles.commandLogPath(sessionId), command);
+    await this.#logFiles.appendLineAsync(this.#logFiles.commandLogPath(sessionId), command);
     return { outcome: 'DONE' };
   }
 
   async logFileEvent(sessionId, content) {
     const state = await this.#sessionState(sessionId);
     if (state !== 'OPEN') return { outcome: state };
-    this.#logFiles.appendLine(this.#logFiles.eventLogPath(sessionId), content);
+    await this.#logFiles.appendLineAsync(this.#logFiles.eventLogPath(sessionId), content);
     return { outcome: 'DONE' };
   }
 }

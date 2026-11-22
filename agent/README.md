@@ -4,10 +4,19 @@ A small Node.js program (Node 20 or newer, no extra packages) that the student s
 
 ## Start
 
+Use the launcher for your system (it checks for Node.js 20+ and opens the matching shell):
+
 ```bash
-cd LAB_TRACKER2
-node agent/bin/lab-agent.js --backend http://<teacher-laptop-ip>:3001
+# Linux, macOS, WSL, Git Bash
+scripts/start_lab.sh --backend http://<teacher-laptop-ip>:3001
 ```
+
+```powershell
+# Windows (or double-click scriptsstart_lab.cmd)
+powershell -ExecutionPolicy Bypass -File scriptsstart_lab.ps1 --backend http://<teacher-laptop-ip>:3001
+```
+
+Or run the agent directly: `node agent/bin/lab-agent.js --backend http://<teacher-laptop-ip>:3001`. The launchers pass every option through. Instead of `--backend`, the URL can be set once as `LAB_BACKEND_URL=http://<teacher-laptop-ip>:3001` in the environment or in the repository `.env` (`export`, quotes and `# comments` are accepted). The old `scripts/start_lab.sh` flow is kept as `scripts/legacy/start_lab_legacy.sh` for the transition only; it needs the backend started with `LEGACY_STUDENT_API=true`.
 
 The agent asks for the login ID (your OS user name is offered) and the password (not shown while typing). If no lab session is active, it says when the next one starts and exits. Type `exit` in the opened terminal to leave the lab.
 
@@ -57,10 +66,26 @@ Every event is written to a local queue before it is sent, so nothing is lost wh
 
 Local files (queue, file state) are created readable only by you where the operating system supports it. The password and the login token are never written to disk.
 
+## Fixed parameters
+
+These agent values (SRS §2.13) are constants in `src/constants.js`, not settings: every student runs the same agent, so they are changed in code and released together. Server-side values (`HEARTBEAT_STALE_SECONDS`, `RECONNECT_GRACE_SECONDS`, `LAB_ENDING_WARNING_SECONDS`, `EVENT_BATCH_MAX_COUNT`, …) are set in `backend/.env` (see `backend/.env.example`).
+
+| Parameter | Value | Meaning |
+|---|---|---|
+| `HEARTBEAT_INTERVAL_SECONDS` | 10 | Heartbeat (`GET /api/agent/status`) interval |
+| `FILE_SCAN_INTERVAL_SECONDS` | 5 | Workspace scan interval (plus file-system notifications) |
+| `FILE_HASH_MAX_BYTES` | 5 MB | Larger files are recorded without a SHA-256 fingerprint |
+| `FILE_MAX_COUNT` | 10 000 | Above this, a monitoring gap is recorded |
+| `FILE_CONTENT_MAX_BYTES` | not used | File contents are never sent (Phase 7 privacy decision) |
+| `RETRY_MIN_SECONDS` / `RETRY_MAX_SECONDS` | 1 / 60 | Exponential back-off of event delivery |
+| `SHUTDOWN_FLUSH_SECONDS` | 10 | Time spent sending queued events on exit |
+| `SHELL_TERMINATION_GRACE_SECONDS` | 15 | Time the shell gets to close at the lab end before it is stopped |
+| Batch limits | 100 events / 256 KB | Below the server's `EVENT_BATCH_MAX_COUNT` / `EVENT_BATCH_MAX_BYTES` |
+
 ## Tests
 
 ```bash
 cd agent && npm test
 ```
 
-The tests use temporary folders and a local stub server; they include the real Bash and PowerShell hooks when those shells are installed.
+The tests use temporary folders and a local stub server; they include the real Bash and PowerShell hooks and the launchers when those shells are installed.

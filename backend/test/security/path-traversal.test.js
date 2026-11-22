@@ -63,3 +63,23 @@ test('read/append refuse paths outside the sessions directory (defence in depth)
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('async read/append (used by request handlers) refuse the same paths', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-traversal-'));
+  const dir = path.join(root, 'sessions');
+  fs.mkdirSync(dir);
+  try {
+    const files = new SessionLogFiles({ sessionsDir: dir });
+    for (const p of [path.join(root, 'x.log'), path.join(dir, 'sub', 'x.log'), dir, path.join(dir, '..', 'x.log')]) {
+      await assert.rejects(files.appendLineAsync(p, 'x'), InvalidSessionIdError);
+      await assert.rejects(files.readIfExistsAsync(p), InvalidSessionIdError);
+    }
+    assert.deepEqual(fs.readdirSync(root), ['sessions']);
+    assert.equal(await files.readIfExistsAsync(files.commandLogPath(9)), '');
+    await files.appendLineAsync(files.commandLogPath(9), 'ls');
+    await files.appendLineAsync(files.commandLogPath(9), 'pwd');
+    assert.equal(await files.readIfExistsAsync(files.commandLogPath(9)), 'ls\npwd\n');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

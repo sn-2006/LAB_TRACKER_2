@@ -1,0 +1,54 @@
+{
+  "run_at": "2026-11-22T15:03:01.635Z",
+  "node": "v24.18.0",
+  "platform": "win32 x64",
+  "database": "lab_tracker_test",
+  "config": {
+    "agents": 60,
+    "seconds": 120,
+    "batch": 100,
+    "event_interval_ms": 2000,
+    "status_interval_ms": 10000
+  },
+  "events_post": {
+    "samples": 3590,
+    "p50_ms": 77.2,
+    "p95_ms": 167.7,
+    "p99_ms": 209.7,
+    "max_ms": 268.5
+  },
+  "status_get": {
+    "samples": 720,
+    "p50_ms": 15.6,
+    "p95_ms": 31,
+    "p99_ms": 86,
+    "max_ms": 125.3
+  },
+  "accepted_events": 359000,
+  "stored_agent_command_events": 359000,
+  "errors": {
+    "events": 0,
+    "status": 0,
+    "rejected_events": 0
+  },
+  "idle_poll": {
+    "participations": 60,
+    "max_bytes": 116,
+    "p95_ms": 20.4
+  },
+  "active_sessions": {
+    "rows": 60,
+    "bytes": 11827,
+    "ms": 16
+  },
+  "targets": {
+    "eventsP95Ms": 500,
+    "statusP95Ms": 100,
+    "idlePollMaxBytes": 51200
+  },
+  "verdict": {
+    "NFR-PERF-03": "PASS",
+    "NFR-PERF-04": "PASS",
+    "NFR-PERF-05": "PASS"
+  }
+}

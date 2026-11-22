@@ -16,7 +16,8 @@
     "set-password": "node scripts/set-password.js",
     "db-backup": "node scripts/db-backup.js",
     "db-rehearsal": "node scripts/db-rehearsal.js",
-    "cleanup-legacy-data": "node scripts/cleanup-legacy-data.js"
+    "cleanup-legacy-data": "node scripts/cleanup-legacy-data.js",
+    "test:load": "node test-support/load-test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
