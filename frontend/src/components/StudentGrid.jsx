@@ -1,6 +1,7 @@
 import React from 'react';
 import { Activity, Clock, Search } from 'lucide-react';
 import { connectionLabel } from '../lib/monitoring.js';
+import { formatClock } from '../lib/time.js';
 
 const TONES = {
   ok: { background: 'rgba(216, 180, 254, 0.2)', color: '#9333ea', border: '1px solid rgba(216, 180, 254, 0.4)', dot: '#a855f7' },
@@ -39,8 +40,24 @@ function StudentCard({ student, onOpen }) {
   );
 }
 
+// Joined this lab, no open connection (FR-TM-02 "disconnected"); the student must start the agent again.
+function DisconnectedCard({ student }) {
+  return (
+    <div className="student-card" style={{ opacity: 0.6, cursor: 'default', borderLeft: '4px solid #9ca3af', background: 'rgba(255,255,255,0.7)' }}>
+      <div className="student-header">
+        <div className="student-info">
+          <h3 style={{ color: '#3b0764' }}>{student.name}</h3>
+          <span style={{ color: '#a855f7' }}>{student.usn}</span>
+        </div>
+        <div className="status-indicator" style={{ background: 'rgba(156,163,175,0.2)', color: '#4b5563', border: '1px solid rgba(156,163,175,0.5)' }}>Disconnected</div>
+      </div>
+      <div style={{ fontSize: '0.875rem', marginTop: '0.5rem', color: '#6b7280' }}>Last seen {formatClock(student.last_seen_at)}</div>
+    </div>
+  );
+}
+
 // FR-TM-01/02: connected workstations with connection state; TD-20: working USN/name search.
-export default function StudentGrid({ sessions, totalCount, loading, query, onQuery, onOpen }) {
+export default function StudentGrid({ sessions, disconnected = [], totalCount, loading, query, onQuery, onOpen }) {
   return (
     <div style={{
       background: 'linear-gradient(135deg, #fff4f8, #fcf7ff)', borderRadius: '32px', padding: '2.5rem',
@@ -60,10 +77,10 @@ export default function StudentGrid({ sessions, totalCount, loading, query, onQu
         </div>
       </div>
       <div style={{
-        background: 'rgba(255, 255, 255, 0.4)', borderRadius: '24px', padding: sessions.length === 0 ? '4rem 2rem' : '2rem',
+        background: 'rgba(255, 255, 255, 0.4)', borderRadius: '24px', padding: sessions.length + disconnected.length === 0 ? '4rem 2rem' : '2rem',
         border: '1px dashed rgba(236, 72, 153, 0.2)', boxShadow: 'inset 0 4px 15px rgba(236, 72, 153, 0.02)', position: 'relative', zIndex: 1,
       }}>
-        {sessions.length === 0 && !loading ? (
+        {sessions.length === 0 && disconnected.length === 0 && !loading ? (
           <div style={{ textAlign: 'center', color: '#9333ea' }}>
             <div style={{
               background: 'linear-gradient(135deg, #fbcfe8, #e9d5ff)', width: '80px', height: '80px', borderRadius: '50%',
@@ -79,6 +96,7 @@ export default function StudentGrid({ sessions, totalCount, loading, query, onQu
         ) : (
           <div className="student-grid" style={{ marginTop: 0 }}>
             {sessions.map((s) => <StudentCard key={s.session_id} student={s} onOpen={onOpen} />)}
+            {disconnected.map((s) => <DisconnectedCard key={`d-${s.usn}`} student={s} />)}
           </div>
         )}
       </div>

@@ -120,3 +120,16 @@ test('createApi sends the bearer token, parses JSON and reports 401 / network er
   assert.match(errorMessage(r, 'x'), /not reachable/);
   assert.equal(errorMessage({ data: null }, 'fallback'), 'fallback');
 });
+
+test('FR-TM-02: disconnected = joined the current lab, no open connection now', async () => {
+  const { disconnectedStudents } = await import('../src/lib/monitoring.js');
+  const records = [
+    { usn: 'A', name: 'A', lab_session_id: 7, connection_count: 1, last_seen_at: 't' }, // connected
+    { usn: 'B', name: 'B', lab_session_id: 7, connection_count: 2, last_seen_at: 't2' }, // disconnected
+    { usn: 'C', name: 'C', lab_session_id: 7, connection_count: 0 }, // never joined
+    { usn: 'D', name: 'D', lab_session_id: 6, connection_count: 1 }, // other lab
+  ];
+  assert.deepEqual(disconnectedStudents(records, [{ usn: 'A' }], 7), [{ usn: 'B', name: 'B', last_seen_at: 't2' }]);
+  assert.deepEqual(disconnectedStudents(records, [], null), []);
+  assert.deepEqual(disconnectedStudents([{ usn: 'L', name: 'Legacy' }], [], 7), [], 'legacy list has no lab id');
+});

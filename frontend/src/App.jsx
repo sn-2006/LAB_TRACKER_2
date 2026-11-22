@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Clock, Power, Users } from 'lucide-react';
 import { createApi, errorMessage } from './lib/api.js';
-import { filterSessions } from './lib/monitoring.js';
+import { disconnectedStudents, filterSessions } from './lib/monitoring.js';
 import { formatHms } from './lib/time.js';
 import { usePolling } from './hooks/usePolling.js';
 import LoginScreen from './components/LoginScreen.jsx';
@@ -125,6 +125,7 @@ export default function App() {
   }
 
   const visible = filterSessions(sessions, query);
+  const gone = filterSessions(disconnectedStudents(attendance, sessions, labActive ? currentLab.lab_session_id : null), query);
   // Keeps the last known row when the student disconnects while the modal is open.
   const selected = picked ? (sessions.find((s) => picked.session_id !== undefined && s.session_id === picked.session_id) || picked) : null;
   const accent = labActive ? 'var(--pastel-blue-dark)' : nextLab ? '#d97706' : 'var(--pastel-blue-dark)';
@@ -180,7 +181,7 @@ export default function App() {
               </p>
             </div>
           </div>
-          <StudentGrid sessions={visible} totalCount={sessions.length} loading={loading} query={query} onQuery={setQuery}
+          <StudentGrid sessions={visible} disconnected={gone} totalCount={sessions.length + gone.length} loading={loading} query={query} onQuery={setQuery}
             onOpen={setPicked} />
           <AttendancePanel records={attendance} />
         </>

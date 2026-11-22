@@ -86,3 +86,13 @@ export function parseFileLogs(rawLogs) {
   }
   return [...filesMap.values()];
 }
+
+// FR-TM-02 "disconnected": joined the running lab (provisional attendance record with connections) but no open
+// connection now. Derived from the polled attendance of the CURRENT lab; nothing for other labs.
+export function disconnectedStudents(records, sessions, currentLabId) {
+  if (!currentLabId || !Array.isArray(records)) return [];
+  const connected = new Set(sessions.map((s) => s.usn));
+  return records
+    .filter((r) => r.lab_session_id === currentLabId && r.connection_count > 0 && !connected.has(r.usn))
+    .map((r) => ({ usn: r.usn, name: r.name, last_seen_at: r.last_seen_at }));
+}
