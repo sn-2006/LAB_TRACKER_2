@@ -80,86 +80,7 @@ Code status after Phases 4–7 (Phase 6: `docs/implementation/phase-6-student-au
 | TD-31 | **Resolved for agent events** | Monitoring events are stored in PostgreSQL (`activity_logs`, `file_snapshots`) through `POST /api/agent/events` with UUID deduplication (Phase 7). Legacy flat files in `sessions/` remain for the legacy flow (OD-15) |
 | TD-07 | **Mitigated, documented** | The agent hook is still client-side (not tamper-proof, design §5.4); limitations are stated in `agent/README.md` (FR-CM-08); gaps and lost connections are visible to the teacher |
 | TD-10, TD-17 | **Resolved by the agent** | Node file monitor works on Windows, Linux, Git Bash and WSL (no `file -I`/`md5`), runs for the whole lab and survives network loss. The legacy `track_files.sh` is unchanged |
-| TD-11 | **Resolved by the agent** | Commands are transported base64/JSON and stored exactly as typed (tests with quotes, `# Technical Debt Register
-
-Severity: **C** critical · **H** high · **M** medium · **L** low.
-IDs reference the detailed audit files (S = backend security, B = backend logic).
-
-## Security
-
-| ID | Sev | Debt | Location |
-|---|---|---|---|
-| TD-01 | C | Hard-coded JWT secret fallback is in effect (`JWT_SECRET` not configured) | `backend/server.js:17` |
-| TD-02 | C | Teacher passwords stored and compared in plaintext; bcryptjs unused | `server.js:57`, `db/schema.sql:70` |
-| TD-03 | H | Path traversal / arbitrary `.log` file append via `session_id` | `server.js:396`, `server.js:413` |
-| TD-04 | H | No student authentication; identity is `whoami` | `scripts/start_lab.sh:18`, `server.js:329` |
-| TD-05 | H | Student endpoints unauthenticated and session ownership unchecked | `server.js:329-419` |
-| TD-06 | M | Open CORS, no rate limiting, no helmet, error details leaked | `server.js:11` et al. |
-| TD-07 | M | Command monitoring trivially bypassable (client-side DEBUG trap) | `start_lab.sh:88-99` |
-| TD-08 | L | JWT in localStorage | `frontend/src/App.jsx:54` |
-
-## Correctness
-
-| ID | Sev | Debt | Location |
-|---|---|---|---|
-| TD-10 | H | File tracker non-functional outside macOS (`file -I`, `md5`) | `scripts/track_files.sh:52,74` |
-| TD-11 | H | Commands stored with literal quotes | `start_lab.sh:95` → `sessions/6_commands.log` |
-| TD-12 | H | Student sessions not closed when lab expires, so the dashboard shows ghosts and re-joins get 409 | `server.js:115-127,347-351` |
-| TD-13 | H | `end-lab` closes all student sessions globally; corrupts scheduled rows (`end_time < start_time`) | `server.js:246-257` |
-| TD-14 | M | Session termination likely doesn't close the student shell (trap deferred while child runs) | `start_lab.sh:102-116` |
-| TD-15 | M | Duplicate event lines when tracker stdout and backend write the same log file | `start_lab.sh:61`, `server.js:413` |
-| TD-16 | M | Attendance computed by time overlap with latest row; no link to occurrence; no absentees | `server.js:308-323` |
-| TD-17 | M | Tracker hard-coded 1 h lifetime; dies on one failed health check | `track_files.sh:43-47,102-110` |
-| TD-18 | M | `TIMESTAMP` without TZ mixed with `TIMESTAMPTZ` inserts | `db/schema.sql` |
-| TD-19 | M | Schedule form default date in UTC, time in local | `App.jsx:31-36` |
-| TD-20 | L | Search box non-functional | `App.jsx:450-454` |
-| TD-21 | L | `parseFileLogs` keys by basename, merging different files | `App.jsx:269` |
-| TD-22 | L | Non-atomic duplicate-session check | `server.js:348-358` |
-
-## Architecture & design
-
-| ID | Sev | Debt |
-|---|---|---|
-| TD-30 | H | Monolithic `server.js` (routes + logic + SQL + file I/O) |
-| TD-31 | H | Monitoring data in flat files rather than the DB; unused `activity_logs`/`file_snapshots` tables |
-| TD-32 | H | Data model: `student_lab_sessions.lab_id` points at lab definition, not occurrence; `lab_id = 1` hard-coded |
-| TD-33 | M | Monolithic `App.jsx`; no routing, components, hooks or API layer |
-| TD-34 | M | Polling with full-log transfer every 5 s; synchronous FS reads on the request path |
-| TD-35 | M | Text-marker protocol (`----- CONTENT START -----`) shared between Bash and React |
-| TD-36 | M | Dead features: `/api/lab/start`, `/api/lab/stop`, `/api/time-adjustment`, `/api/me`, `lab_sessions.is_active` |
-| TD-37 | L | `pool.on('error')` exits the process; no graceful shutdown |
-| TD-38 | L | `PGDATABASE` ignored (hard-coded DB name) |
-
-## Process & hygiene
-
-| ID | Sev | Debt |
-|---|---|---|
-| TD-40 | H | Not a git repository, so changes cannot be rolled back |
-| TD-41 | H | No automated tests; no test script in package.json |
-| TD-42 | M | No migrations; seeds mixed with DDL; non-idempotent |
-| TD-43 | M | README describes non-existent tables, endpoints and features |
-| TD-44 | L | Stray/obsolete files: `a.c`, `dummy.txt`, `frontend/fix.py`, `test_validation2.sh` (duplicate), `test_track.sh` (destructive, obsolete), `scripts/sessions/` artefact, root `package-lock.json` with no `package.json` |
-| TD-45 | L | Runtime data (`lab_users/`, `sessions/`) lives inside the source tree; generated `.bash_init` files with LAN URLs left behind |
-| TD-46 | L | No TypeScript, ESLint or Prettier; plain JS in both tiers |
-| TD-47 | L | `config.sh` `.env` loader breaks on values with spaces |
-| TD-48 | H | *(found in Phase 3 preparation)* Every shell script has CRLF line endings (`scripts/*.sh`, `test_*.sh`). Git Bash tolerates this (verified). Standard Linux Bash fails on a `#!/bin/bash\r` shebang and `\r` in commands (expected behaviour, not verified on Linux). Fix: `.gitattributes` `*.sh text eol=lf` and renormalise |
-
-## Phase 4–7 status (2026-11-22)
-
-Code status after Phases 4–7 (Phase 6: `docs/implementation/phase-6-student-auth.md`; Phase 7: `docs/implementation/phase-7-agent.md`). "Live pending" = the code and tools are done, but the live database still needs the approved rollout steps in `docs/operations/migration-runbook.md`.
-
-| ID | Status | How (step) |
-|---|---|---|
-| TD-01 | **Resolved** | No fallback secret; startup validation (P4-1); HS256 pinned, `iss`/`aud`/`role` checked (P4-7) |
-| TD-02 | **Resolved in code; live pending (L5, L7)** | bcrypt only, no plaintext comparison anywhere (P4-6); hashing tool; migrations 0002/0003 |
-| TD-03 | **Resolved** | Session IDs strictly validated; log paths confined to `sessions/` (P4-4) |
-| TD-04 | **Resolved** | Student authentication with bcrypt (`POST /api/agent/login`), timing-safe burns, student JWT with claims `role: 'student'`, `sub`, `participation_id`, `connection_id`, `lab_session_id` (Phase 6) |
-| TD-05 | **Resolved for modern API** | Modern Agent endpoints require student authentication with connection-bound validation (`createRequireStudentAuth` -> 401 `REVOKED` if closed or superseded). Legacy endpoints remain disabled by default (Phase 6) |
-| TD-06 | **Resolved** | CORS allow-list, security headers, error envelope without internals (P4-2), login rate limit (P4-8) |
-| TD-08 | Open | Frontend unchanged in Phase 4/5/6 (token still in `localStorage`) |
-| TD-12 | **Resolved for agent connections** | Reconnection reuses the participation; previous connections superseded atomically; connections silent beyond `RECONNECT_GRACE_SECONDS` are closed (`HEARTBEAT_TIMEOUT`) by the heartbeat itself and by the `ExpiryService` timer; labs that end naturally have their connections and participations closed (`LAB_ENDED`). Legacy flat-file sessions are not expired (they never send heartbeats) |
-| TD-22 | **Resolved** | Partial unique index `student_lab_sessions_one_open_per_student` and atomic transaction in `ParticipationRepository` prevent duplicate open sessions (Phase 5/6) |
-, Unicode) |
+| TD-11 | **Resolved by the agent** | Commands are transported base64/JSON and stored exactly as typed (tests with quotes, `#`, Unicode) |
 | TD-14 | **Resolved by the agent** | At lab end or revocation the agent terminates the shell tree after a grace period (`taskkill /T /F`, SIGHUP→SIGKILL) |
 | TD-15 | **Resolved by the agent** | Events have UUIDs; the server stores each once (`ON CONFLICT (event_id) DO NOTHING`) |
 | TD-32 | **Resolved** | `lab_participations` links student to lab occurrence; `student_lab_sessions.participation_id` links connection to participation; handled by `ParticipationRepository` & `ParticipationService` (Phase 5/6) |
@@ -177,3 +98,31 @@ Code status after Phases 4–7 (Phase 6: `docs/implementation/phase-6-student-au
 | TD-55 | Open, medium | Teacher view of the stored agent events (timeline per participation, redacted/gap markers, FR-TM-03..06) is not implemented; events are only in the database |
 | TD-56 | Open, medium | No launcher yet: students start the agent with `node agent/bin/lab-agent.js`; `scripts/start_lab.sh` still runs the legacy flow (roadmap CH-6.3/6.4) |
 | TD-57 | Open, low | Agent tested on Windows (PowerShell 5.1, Bash 5.3); Linux/WSL and an interactive PowerShell console are covered only by the manual validation matrix |
+
+## Phase 8 status (2026-11-22)
+
+Changes since the Phase 4–7 table above (`docs/implementation/phase-8-final.md`). *The register was also repaired: the Phase 7 update had pasted a second copy of the whole register into the TD-11 row; the duplicate was removed and TD-11 restored.*
+
+| ID | Status | How |
+|---|---|---|
+| TD-12 | **Resolved** | Teacher end closes that lab's connections (`TEACHER_ENDED`) and participations; natural end via the expiry run (`LAB_ENDED`); attendance frozen in both cases |
+| TD-13, TD-51 | **Resolved** | `POST /api/end-lab` acts on one occurrence (`lab_session_id` or the running/next one): end sets `ended_at`, cancel sets `cancelled_at` without touching start/end times; only that lab's connections close; legacy flat-file sessions closed separately (`closeOpenLegacy`) |
+| TD-16 | **Resolved** | Attendance per occurrence from the union of connection intervals, `ThresholdAttendancePolicy` (present/late/partial/absent), roster with absentees, frozen into `attendance_records` |
+| TD-19 | **Resolved** | Schedule form uses the local date and the next 5-minute slot; strict date/time validation (`frontend/src/lib/time.js`, tests in three time zones) |
+| TD-20 | **Resolved** | Search filters workstations by USN or name; History tab searches all students |
+| TD-21 | **Resolved** | Legacy file log grouped by full path; agent file events grouped by workspace path |
+| TD-33 | **Resolved** | `App.jsx` split into components, a polling hook and a small API client (each file < 200 lines) |
+| TD-34 | **Resolved** | Incremental cursor-based timeline (`GET /api/participations/:id/events`, idle poll 116 bytes at 359 000 stored events); asynchronous file reads and appends on all request paths (static check `no-sync-io.test.js`) |
+| TD-43 | **Resolved** | README rewritten for the as-built system |
+| TD-47 | **Resolved for the supported flow** | The launchers delegate to the agent, whose `.env` reader handles `export`, spaces, quotes, comments and a BOM. The legacy `scripts/config.sh` is unchanged (transition only) |
+| TD-52 | **Resolved** | `GET /api/active-sessions` carries `participation_id`, `lab_session_id` and `connection_state` (golden change reviewed) |
+| TD-54 | **Partly resolved** | `AttendanceService` computes connected time with the domain `Participation`/`Connection`/`TimeInterval`; `ParticipationService` still works on rows with the rules in SQL (advisory lock, `GREATEST` monotonic times) |
+| TD-55 | **Resolved** | Teacher timeline with commands, files by path, redacted/truncated and gap markers |
+| TD-56 | **Resolved** | `scripts/start_lab.sh`, `start_lab.ps1`, `start_lab.cmd` start the agent; the old script is `scripts/legacy/start_lab_legacy.sh` |
+| TD-08 | Open, low | Teacher token still in `localStorage` (limitations document) |
+| TD-18 | Open, low (out of scope D8-10) | Legacy `TIMESTAMP` columns; all Phase 6–8 code casts to `TIMESTAMPTZ` |
+| TD-36 | Open, low (OD-07, D8-10) | Dead endpoints `/api/lab/start`, `/api/lab/stop`, `/api/time-adjustment` |
+| TD-53 | Open, low | `backend/test/db/migrations.test.js` still above 400 lines |
+| TD-57 | Open, low | Linux/WSL/macOS, interactive PowerShell and two-laptop runs are manual (`docs/testing/manual-test-matrix.md`) |
+| TD-58 | New, low | `PresentAtEndPolicy` and the domain `MonitoringEvent` hierarchy are unit-tested but not on a request path (deviations V8-3, V8-4) |
+| TD-59 | New, low | Legacy endpoints and `scripts/legacy/` remain until the two-laptop validation; retirement decision D8-9 |

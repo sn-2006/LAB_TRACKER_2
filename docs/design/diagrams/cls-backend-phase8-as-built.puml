@@ -1,0 +1,183 @@
+@startuml cls-backend-phase8-as-built
+' AS-BUILT backend at phase8-complete (generated from backend/src, 2026-11-22).
+' Target design: cls-backend-design.puml. Differences: docs/implementation/phase-8-final.md §6.
+' Layers: presentation (routes, middleware) -> service -> repository -> PostgreSQL; domain used by services.
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "composition" {
+  class App <<composition root>> {
+    + createApp(pool, config, logger, now) : Express
+  }
+  class Config <<module>> {
+    + loadConfig() / parseConfig(env) : Config
+  }
+}
+
+package "presentation" {
+  class AuthRoutes
+  class LabRoutes {
+    POST /api/start-lab, /api/end-lab
+    GET /api/current-lab, /api/next-lab
+  }
+  class MonitoringRoutes {
+    GET /api/active-sessions
+    GET /api/participations/:id/events
+    GET /api/active-participants, .../connections
+  }
+  class AttendanceRoutes {
+    GET /api/attendance, /api/labs/:id/attendance
+  }
+  class HistoryRoutes <<Phase 8>> {
+    GET /api/labs, /api/labs/:id
+    GET /api/students, /api/students/:usn/history
+  }
+  class AgentRoutes {
+    POST /api/agent/login|events|logout
+    GET /api/agent/status
+  }
+  class LegacyStudentRoutes <<deprecated>>
+  class AuthMiddleware {
+    + requireAuth / requireStudentAuth
+  }
+  class ErrorHandler
+  class AppError
+}
+
+package "service" {
+  class AuthService {
+    + loginTeacher(loginId, password)
+    + authenticateStudent(loginId, password)
+  }
+  class TokenService {
+    + issueTeacherToken(teacher)
+    + issueStudentToken(claims)
+    + verify(token)
+  }
+  class LabSessionService {
+    + startOrSchedule({duration, scheduledStart, teacherId})
+    + endOrCancel({labSessionId})
+    + getCurrent() / getNext()
+    + listOccurrences({limit, offset}) / getById(id)
+  }
+  class ParticipationService {
+    + joinLab(student, client)
+    + heartbeat(claims)
+    + leave(claims)
+    + expireStale(now)
+  }
+  class EventIngestionService {
+    + ingest({claims, events, receivedAt})
+  }
+  class MonitoringQueryService {
+    + listActiveSessionsWithLogs(now)
+    + getTimeline(participationId, {after, limit})
+    + listActiveParticipants(now)
+  }
+  class AttendanceService {
+    + computeRecords({occurrence, rows, roster, until})
+    + getAttendance(labSessionId, now)
+    + finalize(labSessionId, now)
+    + finalizeEnded(now)
+    + getLatestAttendance()
+    + getStudentHistory(usn)
+  }
+  class ExpiryService {
+    + runOnce(now) / start(seconds) / stop()
+  }
+  class LegacyStudentService <<transitional>>
+  class LoginRateLimiter
+  class BcryptPasswordHasher
+}
+
+package "domain" {
+  class Participation {
+    + connectedSeconds(window, countStale, grace, now) : int
+  }
+  class Connection
+  class TimeInterval <<value object>>
+  abstract class AttendancePolicy <<strategy>> {
+    + {abstract} classify(...) : AttendanceStatus
+    + {abstract} getPolicyId() : String
+  }
+  class ThresholdAttendancePolicy
+  class PresentAtEndPolicy
+  class Teacher
+  AttendancePolicy <|-- ThresholdAttendancePolicy
+  AttendancePolicy <|-- PresentAtEndPolicy
+  Participation *-- "0..*" Connection
+}
+
+package "repository" {
+  class LabSessionRepository {
+    + insertOccurrenceChecked(...) <<advisory lock 74001235>>
+    + endEarly / cancel / findActiveAt / findNextAfter
+    + listOccurrences(...)
+  }
+  class ParticipationRepository {
+    + lockStudent(usn) <<advisory lock 74001236>>
+    + findOrCreate / insertConnection / touchConnection
+    + closeAllForSession(id, reason)
+  }
+  class EventRepository {
+    + insertIgnoringDuplicates(...)
+    + listForParticipation(pid, cursor, limit)
+  }
+  class AttendanceRepository {
+    + findParticipationRows / findRoster
+    + saveFinal(labSessionId, records, policy)
+  }
+  class StudentSessionRepository
+  class StudentRepository
+  class TeacherRepository
+  class HealthRepository
+}
+
+package "infrastructure" {
+  class SessionLogFiles {
+    + readIfExistsAsync(path)
+    + appendLineAsync(path, text)
+  }
+  database PostgreSQL
+}
+
+App ..> Config
+App ..> LabRoutes : registers
+App ..> HistoryRoutes : registers
+LabRoutes --> LabSessionService
+HistoryRoutes --> LabSessionService
+HistoryRoutes --> AttendanceService
+MonitoringRoutes --> MonitoringQueryService
+AttendanceRoutes --> AttendanceService
+AgentRoutes --> ParticipationService
+AgentRoutes --> EventIngestionService
+AuthRoutes --> AuthService
+LegacyStudentRoutes --> LegacyStudentService
+AuthMiddleware --> TokenService
+AuthService --> TokenService
+AuthService --> BcryptPasswordHasher
+AuthService ..> Teacher
+AuthRoutes --> LoginRateLimiter
+
+LabSessionService --> LabSessionRepository
+LabSessionService --> ParticipationRepository : closeAllForSession(TEACHER_ENDED)
+LabSessionService --> AttendanceService : finalize
+ExpiryService --> ParticipationService
+ExpiryService --> AttendanceService : finalizeEnded
+AttendanceService --> AttendanceRepository
+AttendanceService o-- AttendancePolicy
+AttendanceService ..> Participation
+AttendanceService ..> TimeInterval
+ParticipationService --> ParticipationRepository
+EventIngestionService --> EventRepository
+MonitoringQueryService --> StudentSessionRepository
+MonitoringQueryService --> EventRepository
+MonitoringQueryService --> SessionLogFiles
+LegacyStudentService --> SessionLogFiles
+
+LabSessionRepository --> PostgreSQL
+ParticipationRepository --> PostgreSQL
+EventRepository --> PostgreSQL
+AttendanceRepository --> PostgreSQL
+@enduml

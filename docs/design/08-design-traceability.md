@@ -6,6 +6,8 @@ Extends `docs/requirements/08-traceability-matrix.md`. The component codes in th
 >
 > **Phase 4 status (2026-11-19):** security classes implemented: `TokenService` (HS256, role/iss/aud), `AuthMiddleware.requireRole` (`createRequireRole`), `AuthService.loginTeacher` now uses the domain `Teacher.verifyPassword(plain, hasher)` with `BcryptPasswordHasher` (first domain class wired into a request), `LoginRateLimiter`, central `ErrorHandler`, `SessionLogFiles` with path confinement, `MigrationRunner` (FR-AD-01). Defect → requirement → fix → test mapping and deviations V4-1…V4-15: `docs/implementation/phase-4-security-log.md`.
 
+> **Phase 8 status (2026-11-22, `phase8-complete`):** as built in `diagrams/cls-backend-phase8-as-built.puml` and `diagrams/cls-agent-as-built.puml`; pattern locations in `10-pattern-map.md`. `HistoryService` is realised by `LabSessionService.listOccurrences/getById`, `AttendanceService.getStudentHistory` and `StudentRepository.search` (V8-1). Requirement-level evidence: `docs/requirements/08-traceability-matrix.md` §8.5; deviations V8-1…V8-6: `docs/implementation/phase-8-final.md` §6.
+
 ## 8.1 SRS component → design classes
 
 | SRS component | Design classes |

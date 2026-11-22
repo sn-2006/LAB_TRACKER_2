@@ -17,6 +17,7 @@ Scope: documentation and diagrams only. Application code, database, dependencies
 | `07-api-specification.md` | (supporting) | Kept, new and legacy endpoints with class.operation and FR links |
 | `08-design-traceability.md` | (supporting) | SRS component → class, operation → requirement, diagram → use case |
 | `09-validation-report.md` | (QA) | Faculty checklist, consistency checks, known limitations |
+| `10-pattern-map.md` | (as built, Phase 8) | Where each pattern is implemented and tested; as-built class diagrams `cls-backend-phase8-as-built.puml`, `cls-agent-as-built.puml` |
 | `diagrams/*.puml` | — | 25 PlantUML files / 31 diagrams |
 
 ## Conventions

@@ -1,500 +1,144 @@
-# Lab Monitor Pro
+# Lab Tracker (Lab Monitor Pro)
 
-A centralized real-time lab monitoring system for educational computer labs.
+Lab monitoring for computer-lab sessions on a local network. Each part runs on its own laptop:
 
-Lab Monitor Pro allows teachers to:
-- Schedule lab sessions
-- Monitor student terminal activity live
-- Track file creation/modification
-- View attendance
-- Access historical lab records
-- Analyze student participation across labs
+- **Teacher laptop:**
+  - runs the backend (Node.js/Express, PostgreSQL) and the dashboard (React/Vite);
+  - the teacher starts or schedules labs, follows each student's terminal commands and file changes live, and gets attendance and history.
+- **Student laptop:** runs a small monitoring agent (Node.js, no extra packages). It logs in, opens a terminal (Bash or PowerShell) in the lab folder, and sends what the student types there and which files change. File contents are never sent.
 
-Students simply run a shell script to join the active lab session.
+The project is also an OOAD case study: requirements, UML models, design patterns and the phase-by-phase implementation logs are in `docs/`.
 
----
+## Features
 
-# Features
+**Teacher (dashboard)**
 
-## Teacher Features
-- Teacher authentication login
-- Start immediate lab sessions
-- Schedule future sessions
-- Stop sessions remotely
-- View active students live
-- Monitor terminal commands in real time
-- Monitor file activity in real time
-- Attendance tracking
-- Historical lab archive
-- Student-wise activity history
-- Present/Absent tracking
-- Search registered students
-- View previous labs and logs
+- **Login:** bcrypt passwords and signed tokens, with rate limiting.
+- **Lab lifecycle:**
+  - start a lab now, or schedule one in local time;
+  - end a running lab, or cancel a scheduled one;
+  - checks reject overlapping labs, labs longer than 480 min and starts in the past.
+- **Live monitor:**
+  - connected students with *Active* or *Connection lost* status, and a USN/name search;
+  - per student, an incremental timeline: commands (with folder, exit status, *redacted* and *truncated* markers), files grouped by path, and monitoring gaps.
+- **Attendance:**
+  - present / late / partial / absent, from the connected time of each participation (thresholds configurable);
+  - provisional while the lab runs, frozen when it ends.
+- **History:**
+  - past labs with attendance counts;
+  - per-lab attendance with each participant's recorded activity;
+  - student search, and each student's lab history.
 
-## Student Features
-- Simple shell-based login
-- Automatic terminal command tracking
-- Automatic file monitoring
-- Automatic session termination
-- No database installation required
-- Works through backend APIs only
+**Student (agent)**
 
----
+- One command (`scripts/start_lab.sh`, `start_lab.ps1` or `start_lab.cmd`), then the login ID (pre-filled) and the password.
+- A monitoring notice is shown before the first prompt: what is recorded and what is not.
+- Survives Wi-Fi loss:
+  - a durable local queue holds events while offline;
+  - reconnection is automatic within 5 minutes;
+  - every event has an ID and is stored exactly once.
+- Closes the terminal at the lab end, with a warning two minutes before.
 
-# System Architecture
+Limits of what is captured: `agent/README.md`, `docs/operations/limitations.md`.
 
-```text
-┌─────────────────────────────────────────────┐
-│                Teacher System               │
-│                                             │
-│  React Frontend (Dashboard UI)              │
-│          │                                  │
-│          ▼                                  │
-│   Node.js + Express Backend                 │
-│          │                                  │
-│          ▼                                  │
-│      PostgreSQL Database                    │
-└─────────────────────────────────────────────┘
-                 ▲
-                 │ HTTP APIs
-                 ▼
-┌─────────────────────────────────────────────┐
-│             Student Machines                │
-│                                             │
-│  start_lab.sh                               │
-│  track_files.sh                             │
-│                                             │
-│  Uses curl to communicate with backend      │
-└─────────────────────────────────────────────┘
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `backend/` | Express API (`server.js` → `src/app.js`): routes → services → repositories, domain classes in `src/domain/`, migrations `migrations/0000–0009`, admin CLIs in `scripts/` |
+| `frontend/` | Teacher dashboard (`src/App.jsx`, `src/components/`, pure helpers in `src/lib/`) |
+| `agent/` | Student monitoring agent (`bin/lab-agent.js`, `src/`), see `agent/README.md` |
+| `scripts/` | Student launchers `start_lab.sh` / `.ps1` / `.cmd`; `legacy/` holds the pre-agent flow (transition only) |
+| `db/` | Original schema dump (reference; the schema is managed by `backend/migrations`) |
+| `docs/requirements/` | SRS: functional and non-functional requirements, use cases, traceability |
+| `docs/design/` | OOAD models, patterns, data design, API specification, PlantUML diagrams |
+| `docs/implementation/` | Phase logs (3–8), golden-master change records |
+| `docs/operations/` | Two-laptop setup, migration runbook, backup/restore, limitations |
+| `docs/testing/` | Manual test matrix, load test results |
+
+## Quick start
+
+Requirements:
+
+- Node.js 20 or newer;
+- PostgreSQL 14 or newer on the teacher laptop.
+
+```bash
+# Teacher laptop
+cd backend && npm ci
+cp .env.example .env        # set PG* settings and JWT_SECRET (see the comments in the file)
+npm run migrate -- status   # see docs/operations/migration-runbook.md before migrating a live database
+npm start                   # prints the LAN address, e.g. http://192.168.1.20:3001
+
+cd ../frontend && npm ci && npm run dev   # dashboard on http://localhost:5173
 ```
 
----
+```bash
+# Student laptop (Node.js 20+), while a lab is active
+scripts/start_lab.sh --backend http://<teacher-ip>:3001                                       # Linux/macOS/WSL/Git Bash
+powershell -ExecutionPolicy Bypass -File scripts\start_lab.ps1 --backend http://<teacher-ip>:3001   # Windows
+```
 
-# Technologies Used
+The full procedure is in `docs/operations/two-laptop-setup.md`: firewall, accounts, student passwords and troubleshooting. An existing `lab_tracker` database is upgraded only via the runbook (`docs/operations/migration-runbook.md`, steps L1–L9: backup, rehearsal, migrations, password hashing).
 
-## Frontend
-- React.js
-- Vite
-- CSS3
+## Configuration
 
-## Backend
-- Node.js
-- Express.js
-- JWT Authentication
-- bcryptjs
+- **Backend:** settings live in `backend/.env`. Every setting is described in `backend/.env.example`, including:
+  - port and host, database and `JWT_SECRET`;
+  - `CORS_ORIGINS`;
+  - heartbeat, grace and expiry timings;
+  - batch limits, lab limits, attendance thresholds and rate limits.
+- **Agent:** its fixed timings are listed in `agent/README.md`.
+- **Dashboard:** `VITE_BACKEND_URL` (default `http://localhost:3001`).
+
+## API overview
+
+Full specification: `docs/design/07-api-specification.md`. Errors are `{ error, code, correlation_id }`.
+
+| Area | Endpoints |
+|---|---|
+| Teacher auth | `POST /api/login`, `GET /api/me`, `GET /api/health` |
+| Lab lifecycle | `POST /api/start-lab`, `POST /api/end-lab`, `GET /api/current-lab`, `GET /api/next-lab` |
+| Monitoring | `GET /api/active-sessions`, `GET /api/participations/:id/events?after=<cursor>`, `GET /api/active-participants`, `GET /api/participations/:id/connections`, `GET /api/students/:usn/connections` |
+| Attendance | `GET /api/attendance` (latest lab), `GET /api/labs/:id/attendance` |
+| History | `GET /api/labs`, `GET /api/labs/:id`, `GET /api/students?q=`, `GET /api/students/:usn/history` |
+| Agent (student token) | `POST /api/agent/login`, `GET /api/agent/status`, `POST /api/agent/events`, `POST /api/agent/logout` |
+| Legacy (disabled by default, loopback only) | `POST /api/start-session`, `/api/end-session`, `/api/log-command`, `/api/log-file` |
 
 ## Database
-- PostgreSQL
 
-## Shell Scripting
-- Bash
-- curl
-
----
-
-# Database Tables
-
-## teachers
-Stores teacher authentication details.
-
-## students
-Stores registered student information.
-
-## active_lab_sessions
-Stores scheduled and active lab sessions.
-
-## student_lab_sessions
-Stores individual student session entries.
-
-## command_logs
-Stores terminal command history.
-
-## file_logs
-Stores file modification history.
-
-## attendance_records
-Stores present/absent records.
-
-## lab_history
-Stores completed lab archives.
-
----
-
-# Authentication
-
-Teachers authenticate using:
-- login_id
-- password
-
-JWT tokens are used for:
-- protected routes
-- secure dashboard access
-
----
-
-# Real-Time Monitoring
-
-During active sessions:
-- Terminal commands are streamed live
-- File changes are tracked live
-- Connected students appear instantly
-- Teacher dashboard updates every 5 seconds
-
----
-
-# Historical Archive
-
-After a session ends:
-- Attendance is permanently stored
-- Commands are archived
-- File logs are archived
-- Student participation is recorded
-- Teachers can access previous labs anytime
-
----
-
-# Attendance Logic
-
-## Present
-A student is marked present if:
-- they joined during the active lab session
-
-## Absent
-A student is marked absent if:
-- they are registered
-- but never joined the session
-
----
-
-# Student Workflow
-
-## Step 1
-Student runs:
-
-```bash
-./scripts/start_lab.sh
-```
-
-## Step 2
-Script:
-- detects OS username using `whoami`
-- contacts backend API
-- validates active session
-- creates student session
-
-## Step 3
-Monitoring begins:
-- command tracking
-- file tracking
-- session polling
-
-## Step 4
-When session ends:
-- terminal closes automatically
-
----
-
-# Teacher Workflow
-
-## Start Session
-Teacher can:
-- start immediately
-- schedule future session
-
-## Monitor
-Teacher can:
-- see active students
-- inspect terminal activity
-- inspect file activity
-
-## View History
-Teacher can:
-- browse old labs
-- open student history
-- check attendance records
-
----
-
-# API Endpoints
-
-## Authentication
-
-### POST `/api/login`
-Teacher login.
-
-### GET `/api/me`
-Validate JWT token.
-
----
-
-## Lab Management
-
-### POST `/api/start-lab`
-Start or schedule a lab.
-
-### POST `/api/end-lab`
-End current lab.
-
-### GET `/api/current-lab`
-Get active lab session.
-
-### GET `/api/next-lab`
-Get upcoming scheduled session.
-
----
-
-## Student Sessions
-
-### POST `/api/start-session`
-Start student session.
-
-### POST `/api/end-session`
-End student session.
-
----
-
-## Activity Logging
-
-### POST `/api/log-command`
-Store terminal commands.
-
-### POST `/api/log-file`
-Store file activity.
-
----
-
-## Monitoring
-
-### GET `/api/active-sessions`
-Get active student monitoring data.
-
-### GET `/api/attendance`
-Get attendance data.
-
----
-
-## Historical APIs
-
-### GET `/api/lab-history`
-Get all previous labs.
-
-### GET `/api/lab-history/:id`
-Get detailed lab archive.
-
-### GET `/api/students`
-Get registered students.
-
-### GET `/api/student/:usn/history`
-Get student-wise lab history.
-
----
-
-# Installation
-
-## 1. Clone Repository
-
-```bash
-git clone <repository-url>
-cd Lab_tr2
-```
-
----
-
-## 2. Install Backend Dependencies
-
-```bash
-cd backend
-npm install
-```
-
----
-
-## 3. Install Frontend Dependencies
-
-```bash
-cd frontend
-npm install
-```
-
----
-
-# PostgreSQL Setup
-
-The schema is managed by versioned migrations in `backend/migrations/` (Phase 4). `db/schema.sql` is kept for reference only.
-All database tools need the target named explicitly with `--database`. Commands that change a database need `--yes`, and for any database whose name does not end in `_test` also `--backup-verified`.
-
-**New, empty database** (run from `backend/`; connection settings come from `backend/.env`):
-
-```bash
-createdb lab_tracker
-npm run migrate -- up --to 0003 --database lab_tracker --yes --backup-verified
-psql -d lab_tracker -f ../db/seeds/dev_seed.example.sql      # fictional demo data
-npm run set-password -- --role teacher --login-id teacher.demo --database lab_tracker --yes --backup-verified
-```
-
-The demo teacher cannot log in until a password is set; the tool prompts for it (hidden), or reads it with `--stdin`. Passwords are never accepted as arguments. Policy: at least 10 characters, at most 72 bytes.
-Your own local seed (`db/seeds/dev_seed.local.sql`) is ignored by Git and never committed.
-
-**Existing database** (created before Phase 4): follow `docs/operations/migration-runbook.md` (backup, rehearsal, baseline, migrations, password hashing). Each live step needs explicit approval.
-
-Read-only checks at any time:
-
-```bash
-npm run migrate -- status --database lab_tracker
-npm run hash-teacher-passwords -- --database lab_tracker      # dry run: counts only
-```
-
----
-
-# Run Backend
-
-`backend/.env` must define `JWT_SECRET` (a random string of at least 32 characters). The backend refuses to start without it, or with any invalid setting. All settings are documented in `backend/.env.example`.
-Generate a secret with:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-```
-
-```bash
-cd backend
-node server.js
-```
-
-Security defaults (Phase 4):
-
-- Only the origins in `CORS_ORIGINS` (default `http://localhost:5173`) may call the API from a browser. If the dashboard is opened through the teacher laptop's LAN address, add that origin, e.g. `CORS_ORIGINS=http://localhost:5173,http://<teacher-lan-ip>:5173`.
-- The legacy student endpoints used by `scripts/start_lab.sh` are **disabled** (`LEGACY_STUDENT_API=false`). They may be enabled only for controlled local testing, and only when `HOST` is a loopback address; the backend refuses to start otherwise.
-- Teacher logins are rate-limited (5 failures per login ID, 100 attempts per IP, per 5 minutes).
-- Every request is logged as one JSON line (`ACCESS_LOG`), without headers, tokens or bodies.
-
-Run the backend tests:
-
-```bash
-cd backend
-npm test          # no database needed: golden-master API cases, security, domain and unit tests
-npm run test:db   # PostgreSQL integration tests on the test database lab_tracker_test (created if missing)
-```
-
-`npm run test:db` only ever uses databases whose names end in `_test`.
-
-Backend runs on:
-
-```text
-http://localhost:3001
-```
-
----
-
-# Student Monitoring Agent
-
-On the student laptop (Node.js 20 or newer, no packages to install):
-
-```bash
-node agent/bin/lab-agent.js --backend http://<teacher-laptop-ip>:3001
-```
-
-The agent logs in, opens a monitored Bash or PowerShell terminal in `lab_users/<login-id>`, and sends commands and file changes (metadata only, never file contents) to the teacher laptop. What is and is not recorded, and the limitations: `agent/README.md`. Tests: `cd agent && npm test`.
-
----
-
-# Run Frontend
-
-```bash
-cd frontend
-npm run dev
-```
-
-Frontend runs on:
-
-```text
-http://localhost:5173
-```
-
----
-
-# Student Configuration
-
-Edit:
-
-```bash
-scripts/config.sh
-```
-
-Set:
-
-```bash
-BACKEND_URL="http://<teacher-ip>:3001"
-```
-
----
-
-# Teacher Login Example
-
-With the example seed (`db/seeds/dev_seed.example.sql`):
-
-```text
-Login ID: teacher.demo
-Password: the value you set in place of the CHANGE_ME_BEFORE_USE placeholder
-```
-
----
-
-# ER Diagram Concepts
-
-Relationships used:
-- One-to-Many
-- Total Participation
-- Partial Participation
-- Foreign Key Constraints
-
-Entities:
-- Teachers
-- Students
-- Lab Sessions
-- Student Sessions
-- Attendance
-- Commands
-- File Logs
-
----
-
-# Security Features
-
-- JWT authentication
-- Protected teacher APIs
-- No direct DB access from student systems
-- Backend-only database operations
-
----
-
-# Future Enhancements
-
-- Multi-teacher deployment
-- Cloud hosting
-- WebSocket live updates
-- Screen monitoring
-- Code plagiarism detection
-- AI-based lab analytics
-- Role-based admin panel
-
----
-
-# Project Purpose
-
-Designed for:
-- Computer labs
-- Programming labs
-- University monitoring systems
-- Educational institutions
-
----
-
-# Authors
-
-Lab Monitor Pro Development Team
-
----
-
-# License
-
-Educational / Academic Use Only
+PostgreSQL, managed by the migration runner (`npm run migrate -- status | plan | up | down`, with checksums, an advisory lock and a baseline fingerprint). Main tables:
+
+| Table | Content |
+|---|---|
+| `teachers`, `students` | Accounts (bcrypt `password_hash`; after migration 0003 a teacher plaintext password is forbidden by a CHECK constraint) |
+| `lab_sessions` | Lab definitions |
+| `active_lab_sessions` | Lab occurrences: start/end, `created_by`, `ended_at`, `cancelled_at`, `attendance_finalized_at` |
+| `lab_participations` | One row per student and lab occurrence |
+| `student_lab_sessions` | Connections (agent logins) of a participation, with `last_seen_at` and close reason |
+| `activity_logs`, `file_snapshots` | Agent events (commands, agent notes; file metadata), unique `event_id` |
+| `attendance_records` | Frozen attendance per lab and student, with the policy used |
+
+ER diagrams: `docs/design/diagrams/er-to-be.puml`. Data design: `docs/design/06-data-design.md`.
+
+## Tests
+
+| Command | What |
+|---|---|
+| `cd backend && npm test` | Unit, HTTP, security, static and golden-master tests (fake database) |
+| `cd backend && npm run test:db` | PostgreSQL integration tests against `lab_tracker_test` (created if missing; names must end in `_test`) |
+| `cd backend && npm run test:load` | Load test: 60 simulated agents against `lab_tracker_test` (NFR-PERF-03/04/05) |
+| `cd agent && npm test` | Agent, including the real Bash/PowerShell hooks and the launchers where available |
+| `cd frontend && npm test` | Dashboard helper functions |
+
+The test databases are reset by the tests. The live `lab_tracker` database is never used by any test. Manual checks (two laptops, platforms, timing) are listed in `docs/testing/manual-test-matrix.md`.
+
+## Documentation
+
+- **Requirements:** `docs/requirements/README.md`.
+- **Design (OOAD tasks 1–5):** `docs/design/README.md`. As-built class diagrams:
+  - `docs/design/diagrams/cls-backend-phase8-as-built.puml`;
+  - `docs/design/diagrams/cls-agent-as-built.puml`;
+  - the pattern map in `docs/design/10-pattern-map.md`.
+- **Implementation logs:** `docs/implementation/phase-3-*.md` … `phase-8-final.md`.
+- **Technical debt:** `docs/audit/technical-debt.md`.

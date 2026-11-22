@@ -191,3 +191,34 @@ Every critical or high technical-debt item is covered:
 | TD-41 no tests | NFR-MAIN-03 (tooling pending C6) |
 | TD-42 no migrations | FR-AD-01 |
 | TD-43 README inaccurate | PRIV-10, DEMO-01 (docs rewrite in P10) |
+
+## 8.5 As-built verification status (`phase8-complete`, 2026-11-22)
+
+This section records, for every requirement group, where the requirement is implemented and which evidence verifies it. "MT" refers to `docs/testing/manual-test-matrix.md` (not yet executed). Earlier phases: `docs/implementation/phase-4-security-log.md` … `phase-7-agent.md`.
+
+| Requirements | Implementation | Automated evidence | Manual |
+|---|---|---|---|
+| FR-TA-01..06 | `AuthService`, `TokenService`, `AuthMiddleware`, `LoginScreen` | `test/security/*`, `test/http/*` | A1 |
+| FR-LM-01..03, 08 | `LabSessionService.startOrSchedule`, `LabSessionRepository.insertOccurrenceChecked` (advisory lock) | `test/db/phase8-lifecycle-attendance.test.js` (start/overlap/limits, concurrent starts), `test/http/input-validation.test.js`, golden cases | A1–A3 |
+| FR-LM-04, 10 | `getCurrent`, `ExpiryService` | `test/unit/expiry-service.test.js`, `test/db/connection-lifecycle.test.js` | A16 |
+| FR-LM-05, FR-TM-08 | `App.jsx` (`useTicker`), `lib/time.js` | `frontend/test/lib.test.js` (local date, next slot, strict parsing, 3 time zones) | A2 |
+| FR-LM-06, 07 | `LabSessionService.endOrCancel` | phase-8 DB test (end: `TEACHER_ENDED`, attendance frozen; cancel: times unchanged) | A15, A17 |
+| FR-SA-01..02, NFR-USE-01 | `scripts/start_lab.sh`, `.ps1`, `.cmd` | `agent/test/launchers.test.js` (real scripts: Node check, pass-through, real agent) | A4, B1–B6 |
+| FR-SA-03..09, FR-PC-*, FR-ED-*, FR-CM-*, FR-FM-* | agent + `ParticipationService`, `EventIngestionService` | `agent/test/*`, `test/db/agent-*.test.js`, `test/db/event-ingestion.test.js` (Phase 6/7) | A4–A13, A20 |
+| FR-TM-01, 02 | `GET /api/active-sessions` (`connection_state`), `StudentGrid` (*Active* / *Connection lost* / *Disconnected*) | phase-8 DB timeline test; `frontend/test/lib.test.js` (`connectionLabel`, `disconnectedStudents`) | A5, A9 |
+| FR-TM-03..06 | `GET /api/participations/:id/events` (cursor), `StudentModal` | phase-8 DB timeline test (incremental cursor, 400/404); `test/security/phase8-endpoints.test.js`; `lib.test.js` (`mergeEvents`, `splitTimeline`) | A6–A8 |
+| FR-TM-04 "captured content" | **Deviation V7-1**: file contents are never sent; the view shows path, event, size, fingerprint, binary flag | event-ingestion tests refuse `content` | A7 |
+| FR-TM-07 | `App.jsx` action error banner (`errorMessage`) | `lib.test.js` (`createApi`, `errorMessage`) | A3 |
+| FR-TM-09 | `LegacyLogs` view, `parseFileLogs` by full path (TD-21) | `lib.test.js`; legacy-enabled golden master | — |
+| FR-AT-01..03, 07 | `AttendanceService.computeRecords`, domain `Participation`, `ThresholdAttendancePolicy` | `test/services/attendance-compute.test.js` (thresholds, union, clipping, stale, roster), `test/domain/attendance-policy.test.js`, phase-8 DB policy test | A18 |
+| FR-AT-04..06 | `GET /api/attendance`, `GET /api/labs/:id/attendance`, `saveFinal`, `AttendancePanel` | phase-8 DB end test (provisional → final, frozen), `expiry-service.test.js` (finalize on natural end) | A15, A16, A18 |
+| FR-HI-01..04 | `GET /api/labs` (with frozen counts), `/api/labs/:id`, `/api/students?q`, `/api/students/:usn/history`, `HistoryView` (*Activity* opens the timeline) | phase-8 DB history test; `phase8-endpoints.test.js` | A19 |
+| FR-AD-01 (rollout) | `MigrationRunner` `skipManual`, runbook L1–L9 | `test/db/rollout-order.test.js`, `test/db/backup-rehearsal.test.js`, `test/db/cleanup-tool.test.js` | D1 |
+| NFR-PERF-03, 04, 05 | ingestion, heartbeat, timeline cursor | `npm run test:load`: p95 events 167.7 ms (≤ 500), status 31.0 ms (≤ 100), idle poll 116 B (≤ 50 KB) at 359 000 stored events (`docs/testing/load-test-results.json`) | — |
+| NFR-PERF-01, 02, 06, 07 | — | — | A6, A7, C1, C2 |
+| NFR-PERF-08 | async reads/appends | `test/static/no-sync-io.test.js` | — |
+| NFR-REL-02, 04, 07, 08 | idempotent insert, grace, expiry, per-student advisory lock + monotonic `GREATEST` | ingestion tests; phase-8 DB policy test (reconnect within grace); expiry tests; 20 concurrent logins | — |
+| NFR-REL-01, 03, 05, 06 | agent queue, backend restart | agent queue tests (torn line, replay) | A10, A12–A14 |
+| NFR-MAIN-04 | `.env.example`, agent README table | `test/static/config-documented.test.js` | — |
+| NFR-USE-02..05 | launchers, agent messages, notice, unchanged look | launcher tests (Node missing/too old) | B6, A4, C3 |
+| CP-10 | `wslDriveMountWarning` | `agent/test/launchers.test.js` | B2 |

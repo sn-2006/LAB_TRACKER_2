@@ -1,0 +1,108 @@
+@startuml cls-agent-as-built
+' AS-BUILT student monitoring agent at phase8-complete (generated from agent/src, 2026-11-22).
+' Target design: cls-agent-design.puml. Deviation: AgentSession is a private record inside MonitoringAgent
+' (not a class); TerminalIO/ScriptedIO and the launchers were added. See phase-8-final.md §6.
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "launchers (scripts/)" {
+  class "start_lab.sh" as SH <<launcher>>
+  class "start_lab.ps1 / start_lab.cmd" as PS <<launcher>>
+}
+
+class "bin/lab-agent.js" as CLI <<entry>>
+
+class MonitoringAgent <<controller>> {
+  + run() : exit code
+  + stop(reason)
+  - printNotice(workspace)
+}
+class AgentConfig {
+  + {static} fromEnvAndArgs(argv, env, ...) : AgentConfig
+  + resolveWorkspace(loginId) : path
+}
+class Authenticator {
+  + authenticate() : session
+}
+class ApiClient {
+  + login / getStatus / postEvents / logout / health
+  - token (memory only)
+}
+class ApiError
+class SessionMonitor <<subject>> {
+  + start() / stop() / tick()
+  events: active, ending, ended, offline, revoked
+}
+class EventFactory {
+  + createCommandEvent / createFileEvent / createAgentEvent
+  + setClockOffset(ms)
+}
+class EventQueue {
+  + open() / enqueue(e) / nextBatch(n, bytes)
+  + acknowledge(ids) / reject(items) / compact()
+}
+class DeliveryWorker {
+  + start() / notify() / flush(ms) / stop()
+  + deliverOnce()
+}
+class CommandMonitor {
+  + start() / drain() / stop()
+}
+class Redactor {
+  + redact(command) : {text, redacted}
+}
+class FileSystemMonitor {
+  + start() / scanNow() / stop()
+}
+class FileStateStore {
+  + load() / save() / get / set / remove
+}
+abstract class ShellAdapter <<adapter>> {
+  + {abstract} getShellType()
+  + {abstract} buildLaunchSpec(workspace, spool)
+  + {abstract} parseRecord(line)
+}
+class BashShellAdapter
+class PowerShellAdapter
+class ShellAdapterFactory <<factory method>> {
+  + {static} createFor({platform, preference})
+}
+class ShellProcess {
+  + spawn() / onExit(cb) / terminateTree(graceMs)
+}
+interface "TerminalIO / ScriptedIO" as IO {
+  + print / prompt / promptHidden
+}
+
+SH ..> CLI : node --shell bash
+PS ..> CLI : node --shell powershell
+CLI --> AgentConfig
+CLI --> MonitoringAgent
+MonitoringAgent --> Authenticator
+MonitoringAgent --> SessionMonitor
+MonitoringAgent --> DeliveryWorker
+MonitoringAgent --> CommandMonitor
+MonitoringAgent --> FileSystemMonitor
+MonitoringAgent --> ShellProcess
+MonitoringAgent --> IO
+MonitoringAgent ..> ShellAdapterFactory
+Authenticator --> ApiClient
+Authenticator --> IO
+SessionMonitor --> ApiClient
+DeliveryWorker --> ApiClient
+DeliveryWorker --> EventQueue
+ApiClient ..> ApiError
+CommandMonitor --> ShellAdapter
+CommandMonitor --> Redactor
+CommandMonitor --> EventFactory
+CommandMonitor --> EventQueue
+FileSystemMonitor --> FileStateStore
+FileSystemMonitor --> EventFactory
+FileSystemMonitor --> EventQueue
+ShellAdapter <|-- BashShellAdapter
+ShellAdapter <|-- PowerShellAdapter
+ShellAdapterFactory ..> ShellAdapter : creates
+ShellProcess --> ShellAdapter
+SessionMonitor ..> MonitoringAgent : notifies (observer)
+@enduml
