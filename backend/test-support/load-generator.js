@@ -1,5 +1,5 @@
 'use strict';
-// Load test (Phase 8.6) for NFR-PERF-03/04/05 against an approved TEST database. Never touches lab_tracker.
+// Load test (Phase 8.6; named load-generator.js so that `node --test` never runs it) for NFR-PERF-03/04/05 against an approved TEST database. Never touches lab_tracker.
 //
 //   npm run test:load                         60 agents, 60 s, lab_tracker_test
 //   npm run test:load -- --agents 60 --seconds 120 --db lab_tracker_test --out ../docs/testing/load.json
