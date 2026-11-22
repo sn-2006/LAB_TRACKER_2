@@ -126,7 +126,7 @@ export default function App() {
 
   const visible = filterSessions(sessions, query);
   // Keeps the last known row when the student disconnects while the modal is open.
-  const selected = picked ? (sessions.find((s) => s.session_id === picked.session_id) || picked) : null;
+  const selected = picked ? (sessions.find((s) => picked.session_id !== undefined && s.session_id === picked.session_id) || picked) : null;
   const accent = labActive ? 'var(--pastel-blue-dark)' : nextLab ? '#d97706' : 'var(--pastel-blue-dark)';
 
   return (
@@ -160,7 +160,7 @@ export default function App() {
         <button style={tabStyle(tab === 'history')} onClick={() => setTab('history')}>History</button>
       </div>
 
-      {tab === 'history' ? <HistoryView api={api} /> : (
+      {tab === 'history' ? <HistoryView api={api} onOpenActivity={setPicked} /> : (
         <>
           <div className="stats-grid">
             <div className="glass-panel" style={{ borderTop: '4px solid var(--pastel-lavender-dark)' }}>

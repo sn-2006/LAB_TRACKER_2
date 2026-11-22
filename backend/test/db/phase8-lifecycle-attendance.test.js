@@ -199,6 +199,9 @@ describe('Phase 8 lifecycle, attendance, timeline, history (PostgreSQL + HTTP)',
     const labs = (await call('GET', '/api/labs')).json;
     assert.deepEqual(labs.map((l) => l.state), ['scheduled', 'ended']);
     assert.deepEqual([labs[1].participants, labs[1].created_by_name], [1, 'Demo Teacher']);
+    const counts = (l) => [l.present_count, l.late_count, l.partial_count, l.absent_count];
+    assert.deepEqual(counts(labs[1]), [1, 0, 0, 2], 'FR-HI-01: frozen attendance counts');
+    assert.deepEqual(counts(labs[0]), [0, 0, 0, 0], 'scheduled lab: nothing frozen yet');
     const detail = (await call('GET', `/api/labs/${lab.lab_session_id}`)).json;
     assert.equal(detail.attendance.final, true);
     assert.equal(detail.participants.length, 1);

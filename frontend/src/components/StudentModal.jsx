@@ -139,7 +139,8 @@ export default function StudentModal({ api, student, onClose }) {
             <h2 style={{ marginBottom: '0.25rem' }}>{student?.name}</h2>
             <p style={{ fontSize: '0.875rem', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <span>USN: {student?.usn}</span>
-              <span>Session ID: {student?.session_id}</span>
+              {student?.session_id !== undefined && <span>Session ID: {student.session_id}</span>}
+              {student?.session_id === undefined && student?.lab_session_id && <span>Lab #{student.lab_session_id} (recorded activity)</span>}
               {student?.connection_state === 'STALE' && <span style={{ color: '#b45309' }}>Connection lost — showing data received so far</span>}
             </p>
           </div>

@@ -158,8 +158,18 @@ class LabSessionRepository {
                   WHEN als.start_time > $3::TIMESTAMPTZ THEN 'scheduled'
                   WHEN als.is_active AND als.end_time >= $3::TIMESTAMPTZ THEN 'active'
                   ELSE 'ended' END AS state,
-             (SELECT count(*)::int FROM lab_participations lp WHERE lp.lab_session_id = als.lab_session_id) AS participants
+             (SELECT count(*)::int FROM lab_participations lp WHERE lp.lab_session_id = als.lab_session_id) AS participants,
+             -- FR-HI-01: counts of the FROZEN attendance (all zero until the lab is finalised)
+             COALESCE(ac.present, 0) AS present_count, COALESCE(ac.late, 0) AS late_count,
+             COALESCE(ac.partial, 0) AS partial_count, COALESCE(ac.absent, 0) AS absent_count
       FROM active_lab_sessions als
+      LEFT JOIN LATERAL (
+        SELECT count(*) FILTER (WHERE lower(ar.status) = 'present')::int AS present,
+               count(*) FILTER (WHERE lower(ar.status) = 'late')::int AS late,
+               count(*) FILTER (WHERE lower(ar.status) = 'partial')::int AS partial,
+               count(*) FILTER (WHERE lower(ar.status) = 'absent')::int AS absent
+        FROM attendance_records ar WHERE ar.lab_session_id = als.lab_session_id
+      ) ac ON TRUE
       LEFT JOIN teachers t ON t.teacher_id = als.created_by
       ORDER BY als.start_time DESC, als.lab_session_id DESC
       LIMIT $1 OFFSET $2;
