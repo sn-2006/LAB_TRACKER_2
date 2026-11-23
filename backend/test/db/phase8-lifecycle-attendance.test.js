@@ -190,6 +190,30 @@ describe('Phase 8 lifecycle, attendance, timeline, history (PostgreSQL + HTTP)',
     assert.deepEqual([row.participation_id, row.connection_state, row.terminal, row.files], [a.participation_id, 'ACTIVE', '', '']);
   });
 
+  test('GET /api/attendance: the legacy fallback uses the SAME selected lab_session_id (regression)', async () => {
+    // Pre-Phase 8 occurrence (created_by NULL), ended 10 min ago; Carol's legacy session spans its end and was
+    // closed 5 min ago, so she is "present at the end" of THIS lab but not of any later one.
+    const [legacy] = await q(`INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active)
+      VALUES (1, NOW() - INTERVAL '60 minutes', NOW() - INTERVAL '10 minutes', TRUE) RETURNING lab_session_id`);
+    await pool.query(`INSERT INTO student_lab_sessions (usn, lab_id, login_time, logout_time)
+      VALUES ('1XX24CS003', 1, NOW() - INTERVAL '50 minutes', NOW() - INTERVAL '5 minutes')`);
+    // Newer occurrences with HIGHER ids that must not be chosen: a cancelled one in the past and a future scheduled one.
+    await pool.query(`INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active, cancelled_at)
+      VALUES (1, NOW() - INTERVAL '8 minutes', NOW() + INTERVAL '5 minutes', FALSE, NOW())`);
+    const sched = await call('POST', '/api/start-lab', { duration: 30, scheduled_start: new Date(Date.now() + 120 * MIN).toISOString() });
+    assert.equal(sched.json.status, 'scheduled');
+    assert.ok(sched.json.session.lab_session_id > legacy.lab_session_id);
+    // Old behaviour: the fallback re-selected "the highest lab_session_id" (the scheduled lab) and returned [].
+    const att = await call('GET', '/api/attendance');
+    assert.equal(att.status, 200);
+    assert.deepEqual(att.json, [{ usn: '1XX24CS003', name: 'Carol' }]);
+    // No started occurrence at all -> empty list without the legacy query.
+    await pool.query('DELETE FROM student_lab_sessions');
+    await pool.query('DELETE FROM active_lab_sessions WHERE lab_session_id = $1', [legacy.lab_session_id]);
+    await pool.query('DELETE FROM active_lab_sessions WHERE cancelled_at IS NOT NULL');
+    assert.deepEqual((await call('GET', '/api/attendance')).json, []);
+  });
+
   test('history and search (FR-HI-01..04)', async () => {
     const lab = (await call('POST', '/api/start-lab', { duration: 60 })).json.session;
     await login('alice');

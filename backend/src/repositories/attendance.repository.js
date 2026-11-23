@@ -10,17 +10,18 @@ class AttendanceRepository {
   }
 
   // «transitional» legacy heuristic for occurrences created before Phase 8 (created_by IS NULL):
-  // students whose session overlaps the end of the latest occurrence (B7/TD-16, kept for old data only).
-  async findPresentAtEndOfLatestSession() {
+  // students whose session overlaps the end of the given occurrence (B7/TD-16, kept for old data only).
+  // The caller passes the occurrence it selected, so every attendance query works on the same lab_session_id
+  // (formerly this query re-selected "the highest lab_session_id", which could be a newer scheduled or
+  // cancelled occurrence).
+  async findPresentAtEndOfSession(labSessionId) {
     const result = await this.#pool.query(`
       SELECT DISTINCT s.usn, st.name
       FROM student_lab_sessions s
       JOIN students st ON s.usn = st.usn
-      JOIN active_lab_sessions l ON l.lab_session_id = (
-        SELECT lab_session_id FROM active_lab_sessions ORDER BY lab_session_id DESC LIMIT 1
-      )
+      JOIN active_lab_sessions l ON l.lab_session_id = $1
       WHERE s.login_time <= l.end_time AND (s.logout_time >= l.end_time OR s.logout_time IS NULL);
-    `);
+    `, [labSessionId]);
     return result.rows;
   }
 

@@ -122,8 +122,10 @@ class AttendanceService {
   // GET /api/attendance (dashboard contract: array with usn and name, now also status and times).
   // Latest started occurrence; legacy heuristic for occurrences created before Phase 8.
   async getLatestAttendance(now = this.#clock()) {
+    // One selection: every query below uses occurrence.lab_session_id.
     const occurrence = await this.#repo.findLatestStartedOccurrence(now);
-    if (!occurrence || occurrence.created_by === null) return this.#repo.findPresentAtEndOfLatestSession();
+    if (!occurrence) return [];
+    if (occurrence.created_by === null) return this.#repo.findPresentAtEndOfSession(occurrence.lab_session_id);
     const result = await this.getAttendance(occurrence.lab_session_id, now);
     return result ? result.records.map((r) => ({ ...r, lab_session_id: occurrence.lab_session_id, final: result.final })) : [];
   }
