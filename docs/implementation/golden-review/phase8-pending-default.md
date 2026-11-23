@@ -432,8 +432,10 @@ after
     ]
   },
   {
-    "text": "SELECT DISTINCT s.usn, st.name FROM student_lab_sessions s JOIN students st ON s.usn = st.usn JOIN active_lab_sessions l ON l.lab_session_id = ( SELECT lab_session_id FROM active_lab_sessions ORDER BY lab_session_id DESC LIMIT 1 ) WHERE s.login_time <= l.end_time AND (s.logout_time >= l.end_time OR s.logout_time IS NULL);",
-    "params": null
+    "text": "SELECT DISTINCT s.usn, st.name FROM student_lab_sessions s JOIN students st ON s.usn = st.usn JOIN active_lab_sessions l ON l.lab_session_id = $1 WHERE s.login_time <= l.end_time AND (s.logout_time >= l.end_time OR s.logout_time IS NULL);",
+    "params": [
+      5
+    ]
   }
 ]
 ```

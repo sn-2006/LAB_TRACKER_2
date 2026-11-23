@@ -37,7 +37,8 @@ Date: 2026-11-22. Scope: approved work packages 8.1–8.8:
 | `c1c99d3` | 8.3 | *Disconnected* students on the dashboard (FR-TM-02) |
 | `c8e5ce4` | 8.6 | Load test renamed `load-generator.js` (it matched `node --test`'s `*-test.js` pattern) |
 | (docs commit) | 8.7 | README, setup guide, manual test matrix, limitations, API spec, traceability, technical debt, as-built diagrams, pattern map, this log |
-| (golden commit, after approval) | — | Promotion of the reviewed golden candidate |
+| (fix commit) | 8.4 | `GET /api/attendance`: the legacy fallback for pre-Phase 8 occurrences used its own "highest `lab_session_id`" selection instead of the occurrence already selected (latest started, not cancelled); it now receives that `lab_session_id`. DB regression test, verified to fail with the old query |
+| (golden commit) | — | Promotion of the approved golden candidate (default set), approved 2026-11-23 |
 
 ## 2. Work packages
 
@@ -66,14 +67,15 @@ Date: 2026-11-22. Scope: approved work packages 8.1–8.8:
 | Legacy log endpoints appended synchronously on the request path (NFR-PERF-08) | `appendLineAsync` | `no-sync-io.test.js`, `path-traversal.test.js` |
 | Missing: attendance counts in the lab list (FR-HI-01), history → activity (FR-HI-02/04), *disconnected* state (FR-TM-02), WSL warning (CP-10) | Implemented | phase-8 DB history test, `lib.test.js`, `launchers.test.js` |
 | The load test file name matched `node --test` defaults | Renamed | — |
+| `GET /api/attendance` legacy fallback selected a different occurrence (highest id, possibly scheduled or cancelled) than the Phase 8 path (latest started) | `findPresentAtEndOfSession(lab_session_id)` with the selected id; no started occurrence → `[]` | phase-8 DB test "legacy fallback uses the SAME selected lab_session_id" (fails with the old query) |
 | `docs/audit/technical-debt.md` contained a second copy of itself inside the TD-11 row (Phase 7 edit) | Repaired | — |
 
-## 4. Test results (final run, 2026-11-22)
+## 4. Test results (release run, 2026-11-23, after golden promotion)
 
 | Suite | Result |
 |---|---|
-| Backend `npm test` | 318 tests: **317 pass**, 1 fail = the golden-master check, which fails until the reviewed candidate is promoted (§7). Legacy-enabled golden set: unchanged, passes |
-| Backend `npm run test:db` (`lab_tracker_test`) | **85 / 85 pass** (two consecutive green runs during the phase) |
+| Backend `npm test` | **375 / 375 pass** (golden cases are reported individually once they match; both golden sets pass) |
+| Backend `npm run test:db` (`lab_tracker_test`) | **86 / 86 pass** |
 | Agent `npm test` | 51 tests: **50 pass**, 1 skipped (POSIX file modes, not enforced on Windows). Includes real Bash 5.3 and Windows PowerShell 5.1 hooks and launchers |
 | Frontend `npm test` | **9 / 9 pass** (also in `TZ=America/New_York` and `TZ=Asia/Kolkata`); `vite build` succeeds; server-side render smoke test of all components (13 trees) |
 | Static checks | S1–S3, S5–S7b, SEC1–SEC6, GIT1–GIT4 pass. S4 fails only for `test/db/migrations.test.js` (450 lines, TD-53). S8/S8b ("frontend/scripts unchanged") are Phase 4 freeze rules that Phase 8 intentionally lifts |
@@ -116,7 +118,7 @@ Date: 2026-11-22. Scope: approved work packages 8.1–8.8:
 | V8-6 | `AgentSession` (agent design) is a private record in `MonitoringAgent`, not a class | It has no behaviour of its own |
 | V8-7 | End and cancel ask for confirmation (one extra click) | Prevents ending a lab by mistake; still ≤ 3 interactions (NFR-USE-03) |
 
-## 7. Golden master (needs approval)
+## 7. Golden master (approved 2026-11-23, promoted)
 
 The pending default-set changes are listed in full in `docs/implementation/golden-review/phase8-pending-default.md`. The file was regenerated at the end of the phase and verified to be identical to the current candidate.
 
@@ -135,12 +137,7 @@ The pending default-set changes are listed in full in `docs/implementation/golde
 
 **Unchanged:** 42 default cases; all 63 legacy-enabled cases.
 
-The approved golden files were **not** modified. After approval:
-
-1. `npm run golden:promote`.
-2. `npm test` (expected: all green).
-3. Commit.
-4. Annotated tag `phase8-complete`.
+Before promotion, the attendance selection fix (§3) was applied as requested. The regenerated diff differs from the reviewed one only in the `attendance rows` case: the legacy query now reads `l.lab_session_id = $1` with params `[5]` (the selected occurrence) instead of a sub-select of the highest id. The review document was updated to this final diff, the default set promoted (`promote-golden.js --approved --set default`), `npm test` is green, and the annotated tag `phase8-complete` was created. The static check S7 ("golden unchanged since `dc59318`") is superseded by this promotion.
 
 ## 8. Live rollout (prepared, not executed)
 
