@@ -1,5 +1,5 @@
 'use strict';
-// Phase 9A against real PostgreSQL (TEST database) through the real HTTP app:
+// Phase 9A/9B against real PostgreSQL (TEST database) through the real HTTP app:
 //   migration 0010 (additive, data preserved, reversible), laboratory and subject management, session ->
 //   laboratory / subject / teacher association, concurrent laboratories, teacher access across laboratories,
 //   student join with several running laboratories (enrolment, explicit choice), per-session heartbeat.
@@ -24,6 +24,7 @@ const MIN = 60_000;
 describe('Phase 9A laboratories and subjects (PostgreSQL + HTTP)', { skip: !DB && 'set LAB_TRACKER_TEST_DATABASE (npm run test:db)' }, () => {
   let pool;
   let server;
+  let app;
   let base;
   let hash;
   const q = async (sql, p) => (await pool.query(sql, p)).rows;
@@ -41,7 +42,7 @@ describe('Phase 9A laboratories and subjects (PostgreSQL + HTTP)', { skip: !DB &
     pool = poolFor(DB);
     hash = await bcrypt.hash(PASSWORD, 10);
     const config = { ...parseConfig({ JWT_SECRET: SECRET, HOST: '127.0.0.1', ACCESS_LOG: 'false' }), sessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'labtracker-p9-')) };
-    const app = createApp({ pool, config, logger: { info() {}, warn() {}, error() {} } });
+    app = createApp({ pool, config, logger: { info() {}, warn() {}, error() {} } });
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     base = `http://127.0.0.1:${server.address().port}`;
@@ -180,5 +181,70 @@ describe('Phase 9A laboratories and subjects (PostgreSQL + HTTP)', { skip: !DB &
     // No running laboratory at all -> 403 NO_ACTIVE_LAB (unchanged).
     await call('POST', '/api/end-lab', { lab_session_id: a.lab_session_id });
     assert.equal((await agentLogin('carol')).json.code, 'NO_ACTIVE_LAB');
+  });
+
+  // ---- Phase 9B: attendance policy, expected cohort, finalisation ----
+  async function endedOccurrence(subjectId, { startMinAgo = 100, minutes = 60 } = {}) {
+    const [o] = await q(`INSERT INTO active_lab_sessions (lab_id, subject_id, start_time, end_time, is_active, created_by)
+      VALUES (1, $1, NOW() - make_interval(mins => $2), NOW() - make_interval(mins => $2) + make_interval(mins => $3), TRUE, 1)
+      RETURNING lab_session_id, start_time::TIMESTAMPTZ AS start_time`, [subjectId, startMinAgo, minutes]);
+    return o;
+  }
+  async function attend(occ, usn, intervals) {
+    const t = (m) => new Date(occ.start_time.getTime() + m * MIN).toISOString();
+    const [p] = await q(`INSERT INTO lab_participations (lab_session_id, usn, first_joined_at, last_seen_at, closed_at)
+      VALUES ($1, $2, $3, $4, $4) RETURNING participation_id`, [occ.lab_session_id, usn, t(intervals[0][0]), t(intervals.at(-1)[1])]);
+    for (const [a, b] of intervals) {
+      await pool.query(`INSERT INTO student_lab_sessions (usn, lab_id, participation_id, login_time, logout_time, last_seen_at, close_reason)
+        VALUES ($1, 1, $2, $3::TIMESTAMPTZ, $4::TIMESTAMPTZ, $4::TIMESTAMPTZ, 'STUDENT_EXIT')`, [usn, p.participation_id, t(a), t(b)]);
+    }
+  }
+
+  test('9B: expected cohort from enrolment; 75 % present, 25 % partial, never joined absent; late flag; stored when finalised', async () => {
+    await call('PUT', '/api/subjects/1/students', { usns: ['1XX24CS001', '1XX24CS002'] });  // Carol not enrolled
+    const occ = await endedOccurrence(1);
+    await attend(occ, '1XX24CS001', [[0, 30], [35, 50]]);   // 30 + 15 = 45 of 60 min = 75 %, reconnected -> present
+    await attend(occ, '1XX24CS003', [[15, 30]]);             // 15 of 60 = 25 %, 15 min late, outside the cohort -> partial
+    assert.equal((await app.locals.expiryService.runOnce(new Date())).finalized, 1);
+    const att = (await call('GET', `/api/labs/${occ.lab_session_id}/attendance`)).json;
+    assert.equal(att.final, true);
+    assert.match(att.policy_id, /^percent:v1:75:25:10:/);
+    assert.deepEqual(att.records.map((r) => [r.usn, r.status, r.attendance_percent, r.late, r.connection_count]), [
+      ['1XX24CS001', 'present', 75, false, 2],
+      ['1XX24CS002', 'absent', 0, false, 0],   // enrolled, never joined
+      ['1XX24CS003', 'partial', 25, true, 1],  // participated although not enrolled: kept
+    ]);
+    const stored = await q('SELECT usn, attendance_percent::FLOAT AS p, late FROM attendance_records ORDER BY usn');
+    assert.deepEqual(stored.map((r) => [r.usn, r.p, r.late]), [['1XX24CS001', 75, false], ['1XX24CS002', 0, false], ['1XX24CS003', 25, true]]);
+    const [h] = (await call('GET', '/api/labs')).json;
+    assert.deepEqual([h.present_count, h.partial_count, h.absent_count, h.late_count], [1, 1, 1, 1]);
+    const hist = (await call('GET', '/api/students/1XX24CS003/history')).json;
+    assert.deepEqual([hist[0].status, hist[0].lab_name, hist[0].subject_name], ['partial', 'CSE Lab 1', 'Operating Systems']);
+  });
+
+  test('9B: a subject without enrolment expects all active students; inactive students are not expected', async () => {
+    await pool.query("UPDATE students SET is_active = FALSE WHERE usn = '1XX24CS003'");
+    const occ = await endedOccurrence(2);
+    await attend(occ, '1XX24CS002', [[0, 14]]);              // 23.3 % -> absent although joined
+    await app.locals.expiryService.runOnce(new Date());
+    const recs = (await call('GET', `/api/labs/${occ.lab_session_id}/attendance`)).json.records;
+    assert.deepEqual(recs.map((r) => [r.usn, r.status, r.attendance_percent]), [['1XX24CS001', 'absent', 0], ['1XX24CS002', 'absent', 23.33]]);
+  });
+
+  test('9B: migration 0011 keeps Phase 8 records (status and policy) and leaves their new columns empty; down reverts', async () => {
+    await resetSchema(pool, DB);
+    const runner = new MigrationRunner({ pool });
+    await runner.up({ to: '0010' });
+    await seed();
+    const occ = await endedOccurrence(1);
+    await pool.query(`INSERT INTO attendance_records (lab_session_id, usn, status, connected_seconds, policy_id)
+      VALUES ($1, '1XX24CS001', 'late', 2700, 'threshold:v1:75:10:nostale')`, [occ.lab_session_id]);
+    assert.deepEqual(await runner.up({ to: '0011' }), ['0011']);
+    const [row] = await q('SELECT status, policy_id, attendance_percent, late FROM attendance_records');
+    assert.deepEqual(row, { status: 'late', policy_id: 'threshold:v1:75:10:nostale', attendance_percent: null, late: null });
+    const [h] = (await call('GET', '/api/labs')).json;
+    assert.equal(h.late_count, 1, 'old LATE status still counted as late');
+    assert.deepEqual(await runner.down(), ['0011']);
+    assert.equal((await q('SELECT count(*)::int AS n FROM attendance_records'))[0].n, 1);
   });
 });

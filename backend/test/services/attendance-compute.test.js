@@ -1,16 +1,21 @@
 'use strict';
 // AttendanceService.computeRecords (pure; FR-AT-01..04, OD-01/03/06): policy thresholds, union of
 // reconnections, stale time, provisional window, roster and sorting. No database.
+// Phase 9B: the default policy is now PercentageAttendancePolicy (attendance-percentage.test.js); these tests
+// keep covering the Phase 8 ThresholdAttendancePolicy, injected explicitly (records frozen with it remain).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { AttendanceService } = require('../../src/services/attendance.service');
+const { ThresholdAttendancePolicy } = require('../../src/domain/attendance/threshold-attendance-policy');
 
 const T0 = Date.parse('2026-11-23T09:00:00.000Z');
 const at = (min) => new Date(T0 + min * 60000).toISOString();
 const occurrence = { lab_session_id: 7, start_time: at(0), end_time: at(100) }; // 100-minute lab
 
 function svc(config = {}) {
-  return new AttendanceService({ attendanceRepo: {}, config: { attendancePresentPercent: 75, attendanceLateMinutes: 10, reconnectGraceSeconds: 300, ...config } });
+  const c = { attendancePresentPercent: 75, attendanceLateMinutes: 10, reconnectGraceSeconds: 300, ...config };
+  const policy = new ThresholdAttendancePolicy({ presentPercent: c.attendancePresentPercent, lateMinutes: c.attendanceLateMinutes, countStale: c.attendanceCountStale === true });
+  return new AttendanceService({ attendanceRepo: {}, config: c, policy });
 }
 // One row per connection (repository shape of findParticipationRows).
 const conn = (usn, id, from, to, { open = false, lastSeen = to, reason = 'AGENT_LOGOUT', firstJoin = from, pid = `p-${usn}` } = {}) => ({
@@ -30,7 +35,7 @@ test('present / late / partial / absent at the 75 % and 10-minute thresholds', (
   const roster = ['A', 'B', 'C', 'D', 'E', 'F'].map((usn) => ({ usn, name: `Name ${usn}` }));
   const r = svc().computeRecords({ occurrence, rows, roster, until: at(200) });
   assert.deepEqual(statusOf(r), { A: 'present', B: 'late', C: 'present', D: 'partial', E: 'late', F: 'absent' });
-  assert.deepEqual(r.find((x) => x.usn === 'F'), { usn: 'F', name: 'Name F', status: 'absent', connected_seconds: 0, first_joined_at: null, last_seen_at: null, connection_count: 0 });
+  assert.deepEqual(r.find((x) => x.usn === 'F'), { usn: 'F', name: 'Name F', status: 'absent', connected_seconds: 0, attendance_percent: 0, late: false, first_joined_at: null, last_seen_at: null, connection_count: 0 });
   assert.equal(r.find((x) => x.usn === 'A').connected_seconds, 6000);
 });
 

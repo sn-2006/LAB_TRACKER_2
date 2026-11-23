@@ -36,6 +36,7 @@ const DEFAULTS = Object.freeze({
   MAX_LAB_MINUTES: 480,
   SCHEDULE_PAST_TOLERANCE_SECONDS: 60,
   ATTENDANCE_PRESENT_PERCENT: 75,
+  ATTENDANCE_PARTIAL_PERCENT: 25,
   ATTENDANCE_LATE_MINUTES: 10,
   ATTENDANCE_COUNT_STALE: false,
 });
@@ -154,6 +155,9 @@ function parseConfig(env) {
   const maxLabMinutes = parseIntSetting(env, 'MAX_LAB_MINUTES', { min: 1, max: 1440 }, problems);
   const schedulePastToleranceSeconds = parseIntSetting(env, 'SCHEDULE_PAST_TOLERANCE_SECONDS', { min: 0, max: 3600 }, problems);
   const attendancePresentPercent = parseIntSetting(env, 'ATTENDANCE_PRESENT_PERCENT', { min: 0, max: 100 }, problems);
+  // Phase 9B: partial threshold (present >= PRESENT, partial >= PARTIAL, absent below).
+  const attendancePartialPercent = parseIntSetting(env, 'ATTENDANCE_PARTIAL_PERCENT', { min: 0, max: 100 }, problems);
+  if (attendancePartialPercent > attendancePresentPercent) problems.push('ATTENDANCE_PARTIAL_PERCENT must not exceed ATTENDANCE_PRESENT_PERCENT');
   const attendanceLateMinutes = parseIntSetting(env, 'ATTENDANCE_LATE_MINUTES', { min: 0, max: 600 }, problems);
   const attendanceCountStale = parseBoolSetting(env, 'ATTENDANCE_COUNT_STALE', problems);
   const expiryIntervalSeconds = parseIntSetting(env, 'EXPIRY_INTERVAL_SECONDS', { min: 0, max: 30 }, problems);
@@ -189,6 +193,7 @@ function parseConfig(env) {
     maxLabMinutes,
     schedulePastToleranceSeconds,
     attendancePresentPercent,
+    attendancePartialPercent,
     attendanceLateMinutes,
     attendanceCountStale,
     loginRateLimit: Object.freeze({ perLoginId, perIp, windowSeconds }),

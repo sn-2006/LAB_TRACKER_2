@@ -62,16 +62,28 @@ class AttendanceRepository {
     return result.rows;
   }
 
-  // Attendance roster (OD-06 default): all active registered students.
-  async findRoster() {
-    const result = await this.#pool.query('SELECT usn, name FROM students WHERE is_active = TRUE ORDER BY usn');
+  // Expected cohort (Phase 9B): the active students enrolled in the occurrence's subject; a subject without
+  // enrolment, or an occurrence without subject (created before Phase 9), expects all active students.
+  async findRoster(labSessionId = null) {
+    const result = await this.#pool.query(`
+      SELECT st.usn, st.name FROM students st
+      WHERE st.is_active = TRUE
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM active_lab_sessions als JOIN subject_enrollments e ON e.subject_id = als.subject_id
+            WHERE als.lab_session_id = $1)
+          OR st.usn IN (
+            SELECT e.usn FROM active_lab_sessions als JOIN subject_enrollments e ON e.subject_id = als.subject_id
+            WHERE als.lab_session_id = $1))
+      ORDER BY st.usn;
+    `, [labSessionId]);
     return result.rows;
   }
 
   async findRecords(labSessionId) {
     const result = await this.#pool.query(`
-      SELECT ar.usn, s.name, ar.status, ar.connected_seconds, ar.first_joined_at, ar.last_seen_at, ar.connection_count,
-             ar.policy_id, ar.computed_at
+      SELECT ar.usn, s.name, ar.status, ar.connected_seconds, ar.attendance_percent::FLOAT AS attendance_percent, ar.late,
+             ar.first_joined_at, ar.last_seen_at, ar.connection_count, ar.policy_id, ar.computed_at
       FROM attendance_records ar JOIN students s ON s.usn = ar.usn
       WHERE ar.lab_session_id = $1
       ORDER BY ar.usn;
@@ -94,11 +106,11 @@ class AttendanceRepository {
       for (const r of records) {
         await client.query(`
           INSERT INTO attendance_records (lab_session_id, usn, status, connected_seconds, first_joined_at, last_seen_at,
-                                          connection_count, policy_id, computed_at)
-          VALUES ($1, $2, $3, $4, $5::TIMESTAMPTZ, $6::TIMESTAMPTZ, $7, $8, $9::TIMESTAMPTZ)
+                                          connection_count, policy_id, computed_at, attendance_percent, late)
+          VALUES ($1, $2, $3, $4, $5::TIMESTAMPTZ, $6::TIMESTAMPTZ, $7, $8, $9::TIMESTAMPTZ, $10, $11)
           ON CONFLICT (lab_session_id, usn) DO NOTHING;
         `, [labSessionId, r.usn, r.status, r.connected_seconds, r.first_joined_at, r.last_seen_at, r.connection_count, policyId,
-          new Date(computedAt).toISOString()]);
+          new Date(computedAt).toISOString(), r.attendance_percent ?? null, r.late ?? null]);
       }
       await client.query('COMMIT');
       return true;
@@ -125,10 +137,15 @@ class AttendanceRepository {
   async findStudentHistory(usn) {
     const result = await this.#pool.query(`
       SELECT lp.lab_session_id, als.start_time::TIMESTAMPTZ AS start_time, als.end_time::TIMESTAMPTZ AS end_time,
-             lp.participation_id, lp.first_joined_at, ar.status, ar.connected_seconds
+             lp.participation_id, lp.first_joined_at, ar.status, ar.connected_seconds,
+             ar.attendance_percent::FLOAT AS attendance_percent, ar.late,
+             als.lab_id, l.lab_name, sub.subject_code, sub.subject_name, t.name AS teacher_name
       FROM lab_participations lp
       JOIN active_lab_sessions als ON als.lab_session_id = lp.lab_session_id
       LEFT JOIN attendance_records ar ON ar.lab_session_id = lp.lab_session_id AND ar.usn = lp.usn
+      LEFT JOIN lab_sessions l ON l.lab_id = als.lab_id
+      LEFT JOIN subjects sub ON sub.subject_id = als.subject_id
+      LEFT JOIN teachers t ON t.teacher_id = als.created_by
       WHERE lp.usn = $1
       ORDER BY als.start_time DESC;
     `, [usn]);

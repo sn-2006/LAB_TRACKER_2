@@ -210,13 +210,14 @@ class LabSessionRepository {
                   WHEN als.is_active AND als.end_time >= $3::TIMESTAMPTZ THEN 'active'
                   ELSE 'ended' END AS state,
              (SELECT count(*)::int FROM lab_participations lp WHERE lp.lab_session_id = als.lab_session_id) AS participants,
-             -- FR-HI-01: counts of the FROZEN attendance (all zero until the lab is finalised)
+             -- FR-HI-01: counts of the FROZEN attendance (all zero until the lab is finalised); late_count = late flag
+             -- (Phase 9B) or the former LATE status (Phase 8 records)
              COALESCE(ac.present, 0) AS present_count, COALESCE(ac.late, 0) AS late_count,
              COALESCE(ac.partial, 0) AS partial_count, COALESCE(ac.absent, 0) AS absent_count
       FROM active_lab_sessions als
       LEFT JOIN LATERAL (
         SELECT count(*) FILTER (WHERE lower(ar.status) = 'present')::int AS present,
-               count(*) FILTER (WHERE lower(ar.status) = 'late')::int AS late,
+               count(*) FILTER (WHERE lower(ar.status) = 'late' OR ar.late = TRUE)::int AS late,
                count(*) FILTER (WHERE lower(ar.status) = 'partial')::int AS partial,
                count(*) FILTER (WHERE lower(ar.status) = 'absent')::int AS absent
         FROM attendance_records ar WHERE ar.lab_session_id = als.lab_session_id

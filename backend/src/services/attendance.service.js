@@ -2,16 +2,19 @@
 // Attendance (design class: AttendanceService; act-attendance-computation.puml; FR-AT-01..07).
 // - Connected time = union of the participation's connection intervals inside the lab window
 //   (domain Participation.connectedSeconds); time while "stale" counts only if ATTENDANCE_COUNT_STALE (OD-03).
-// - Status by the Strategy AttendancePolicy (ThresholdAttendancePolicy: present / late / partial / absent,
-//   ATTENDANCE_PRESENT_PERCENT and ATTENDANCE_LATE_MINUTES, OD-01). Roster: all active registered
-//   students plus anyone who participated (OD-06 default).
+// - Status by the Strategy AttendancePolicy. Phase 9B default: PercentageAttendancePolicy
+//   (present >= ATTENDANCE_PRESENT_PERCENT, partial >= ATTENDANCE_PARTIAL_PERCENT, else absent; attendance %
+//   of the ACTUAL session duration; late = separate flag after ATTENDANCE_LATE_MINUTES). The Phase 8
+//   ThresholdAttendancePolicy remains injectable; records frozen with it keep their status and policy_id.
+// - Roster (expected cohort): students enrolled in the session's subject, else all active students, plus
+//   anyone who participated.
 // - Provisional while the lab runs (window = start .. now); frozen into attendance_records when it ends
 //   (window = start .. end), by the teacher end and by the expiry run (FR-AT-05).
 // - Occurrences created before Phase 8 (created_by IS NULL) keep the legacy "present at end" result.
 const { Participation } = require('../domain/participation');
 const { Connection } = require('../domain/connection');
 const { TimeInterval } = require('../domain/value-objects/time-interval');
-const { ThresholdAttendancePolicy } = require('../domain/attendance/threshold-attendance-policy');
+const { PercentageAttendancePolicy } = require('../domain/attendance/percentage-attendance-policy');
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 
@@ -24,8 +27,9 @@ class AttendanceService {
   constructor({ attendanceRepo, config = {}, policy = null, clock = () => new Date() }) {
     this.#repo = attendanceRepo;
     this.#config = config;
-    this.#policy = policy || new ThresholdAttendancePolicy({
+    this.#policy = policy || new PercentageAttendancePolicy({
       presentPercent: config.attendancePresentPercent ?? 75,
+      partialPercent: config.attendancePartialPercent ?? 25,
       lateMinutes: config.attendanceLateMinutes ?? 10,
       countStale: config.attendanceCountStale === true,
     });
@@ -60,7 +64,7 @@ class AttendanceService {
     for (const [usn, name] of [...people].sort((a, b) => a[0].localeCompare(b[0]))) {
       const entry = byUsn.get(usn);
       if (!entry) {
-        records.push({ usn, name, status: 'absent', connected_seconds: 0, first_joined_at: null, last_seen_at: null, connection_count: 0 });
+        records.push({ usn, name, status: 'absent', connected_seconds: 0, attendance_percent: 0, late: false, first_joined_at: null, last_seen_at: null, connection_count: 0 });
         continue;
       }
       const participation = new Participation({
@@ -68,11 +72,13 @@ class AttendanceService {
         lastSeenAt: entry.participation.p_last_seen_at, closedAt: entry.participation.closed_at, connections: entry.connections,
       });
       const connectedSeconds = participation.connectedSeconds(window, countStale, grace, until);
-      const status = this.#policy.classify({
-        hasParticipation: true, connectedSeconds, sessionWindow: window, firstJoinedAt: participation.firstJoinedAt,
-      });
+      const input = { hasParticipation: true, connectedSeconds, sessionWindow: window, firstJoinedAt: participation.firstJoinedAt };
+      const status = this.#policy.classify(input);
+      // Late indicator: policies without one (Phase 8 threshold) report it through the LATE status only.
+      const late = typeof this.#policy.isLate === 'function' ? this.#policy.isLate(input) : String(status) === 'LATE';
       records.push({
         usn, name, status: String(status).toLowerCase(), connected_seconds: connectedSeconds,
+        attendance_percent: PercentageAttendancePolicy.percent(connectedSeconds, window), late,
         first_joined_at: iso(participation.firstJoinedAt), last_seen_at: iso(participation.lastSeenAt),
         connection_count: participation.connectionCount,
       });
@@ -81,7 +87,7 @@ class AttendanceService {
   }
 
   async #compute(occurrence, until) {
-    const [rows, roster] = await Promise.all([this.#repo.findParticipationRows(occurrence.lab_session_id), this.#repo.findRoster()]);
+    const [rows, roster] = await Promise.all([this.#repo.findParticipationRows(occurrence.lab_session_id), this.#repo.findRoster(occurrence.lab_session_id)]);
     return this.computeRecords({ occurrence, rows, roster, until });
   }
 

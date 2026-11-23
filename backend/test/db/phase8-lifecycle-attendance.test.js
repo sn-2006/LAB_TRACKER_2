@@ -148,12 +148,14 @@ describe('Phase 8 lifecycle, attendance, timeline, history (PostgreSQL + HTTP)',
     };
     const t = (m) => new Date(start.getTime() + m * MIN);
     await join('1XX24CS001', [[t(0), t(30)], [t(32), t(60)]]);   // 58 of 60 min, 2-min gap reconnect -> present
-    await join('1XX24CS002', [[t(15), t(60)]]);                  // 45 min = 75 % but joined 15 min late -> late
+    await join('1XX24CS002', [[t(15), t(60)]]);                  // 45 min = 75 %, joined 15 min late -> present + late flag (Phase 9B)
     await join('1XX24CS003', [[t(0), t(20)]]);                   // 20 of 60 -> partial
     const report = await app.locals.expiryService.runOnce(new Date());
     assert.equal(report.finalized, 1);
     const recs = Object.fromEntries((await call('GET', `/api/labs/${id}/attendance`)).json.records.map((r) => [r.usn, r]));
-    assert.deepEqual([recs['1XX24CS001'].status, recs['1XX24CS002'].status, recs['1XX24CS003'].status], ['present', 'late', 'partial']);
+    assert.deepEqual([recs['1XX24CS001'].status, recs['1XX24CS002'].status, recs['1XX24CS003'].status], ['present', 'present', 'partial']);
+    assert.deepEqual([recs['1XX24CS001'].late, recs['1XX24CS002'].late, recs['1XX24CS003'].late], [false, true, false], 'late is a separate indicator');
+    assert.deepEqual([recs['1XX24CS002'].attendance_percent, recs['1XX24CS003'].attendance_percent], [75, 33.33]);
     assert.deepEqual([recs['1XX24CS001'].connected_seconds, recs['1XX24CS001'].connection_count], [58 * 60, 2]);
     assert.equal((await app.locals.expiryService.runOnce(new Date())).finalized, 0, 'idempotent');
     // An occurrence created before Phase 8 (created_by NULL) is never finalised automatically.
