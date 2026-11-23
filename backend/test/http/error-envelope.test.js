@@ -53,7 +53,7 @@ test('forced DB error: body has exactly {error, code, correlation_id}; details l
 test('every former `details` leak is closed', async () => {
   const token = h.teacherToken();
   const probes = [
-    ['POST', '/api/start-lab', { duration: 60 }],
+    ['POST', '/api/start-lab', { duration: 60, lab_id: 1, subject_id: 1 }],
     ['POST', '/api/start-session', { login_id: 'demo_student1' }],
     ['GET', '/api/attendance', undefined],
   ];

@@ -64,13 +64,14 @@ class StudentSessionRepository {
   // Phase 8 (FR-LM-06, B5/TD-13 fixed): when a teacher ends a lab, agent connections are closed through
   // ParticipationRepository.closeAllForSession (that occurrence only). Legacy flat-file sessions have no
   // link to an occurrence; the ones still open are closed here (TEACHER_ENDED), as the old flow did.
-  async closeOpenLegacy(at) {
+  // Phase 9A: only the legacy sessions of the ended occurrence's laboratory (legacy rows carry lab_id).
+  async closeOpenLegacy(at, labId = null) {
     const result = await this.#pool.query(`
       UPDATE student_lab_sessions
       SET logout_time = $1::TIMESTAMPTZ, close_reason = 'TEACHER_ENDED'
-      WHERE logout_time IS NULL AND participation_id IS NULL
+      WHERE logout_time IS NULL AND participation_id IS NULL AND ($2::INTEGER IS NULL OR lab_id = $2)
       RETURNING student_lab_id;
-    `, [new Date(at).toISOString()]);
+    `, [new Date(at).toISOString(), labId]);
     return result.rowCount;
   }
 }

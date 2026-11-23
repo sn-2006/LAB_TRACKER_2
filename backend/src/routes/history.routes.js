@@ -7,15 +7,30 @@ const MAX_USN_LENGTH = 32;
 
 function registerHistoryRoutes(app, { labSessionService, attendanceService, studentRepo, participationRepo, requireAuth }) {
   /**
-   * GET /api/labs?page=1&size=20 -> [{ lab_session_id, start_time, end_time, state, created_by, created_by_name, participants, ... }]
+   * GET /api/labs?page=1&size=20[&lab_id=] -> [{ lab_session_id, lab_id, lab_name, subject_code, subject_name, duration_minutes,
+   *   start_time, end_time, state, created_by, created_by_name, participants, attendance counts }]
    */
   app.get('/api/labs', requireAuth, async (req, res, next) => {
     try {
       const size = v.isAbsent(req.query.size) ? 20 : v.positiveInteger(req.query.size, 'size', { max: 100 });
       const page = v.isAbsent(req.query.page) ? 1 : v.positiveInteger(req.query.page, 'page', { max: 100000 });
-      res.json(await labSessionService.listOccurrences({ limit: size, offset: (page - 1) * size }));
+      const labId = v.isAbsent(req.query.lab_id) ? null : v.positiveInteger(req.query.lab_id, 'lab_id');
+      res.json(await labSessionService.listOccurrences({ limit: size, offset: (page - 1) * size, labId }));
     } catch (error) {
       next(toAppError(error, 'Failed to list lab sessions'));
+    }
+  });
+
+  /**
+   * GET /api/lab-sessions/live -> running and upcoming sessions in all laboratories (Phase 9A)
+   *   [{ lab_session_id, lab_id, lab_name, subject_id, subject_code, subject_name, created_by, teacher_name,
+   *      start_time, end_time, running }]
+   */
+  app.get('/api/lab-sessions/live', requireAuth, async (req, res, next) => {
+    try {
+      res.json(await labSessionService.listLive());
+    } catch (error) {
+      next(toAppError(error, 'Failed to list live lab sessions'));
     }
   });
 

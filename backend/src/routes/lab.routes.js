@@ -68,18 +68,22 @@ function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdju
   /**
    * POST /api/start-lab
    * Schedule or immediately start a lab session.
-   * Body: { duration: number (minutes), scheduled_start?: ISO datetime string }
+   * Body: { duration: number (minutes), lab_id, subject_id, scheduled_start?: ISO datetime string }
+   * Phase 9A: lab_id (laboratory in service) and subject_id (active subject) are required.
    * If scheduled_start is omitted, session starts immediately (NOW()).
    */
   app.post('/api/start-lab', requireAuth, async (req, res, next) => {
-    const { duration, scheduled_start } = req.body;
+    const { duration, scheduled_start, lab_id, subject_id } = req.body;
     if (!duration) return next(new AppError(400, 'VALIDATION', 'duration (in minutes) required'));
+    if (v.isAbsent(lab_id) || v.isAbsent(subject_id)) return next(new AppError(400, 'VALIDATION', 'lab_id and subject_id are required'));
     try {
       const minutes = v.positiveInteger(duration, 'duration', { max: MAX_DURATION_MINUTES });
       const scheduledStart = v.optionalIsoDateTime(scheduled_start, 'scheduled_start');
-      const { session, status } = await labSessionService.startOrSchedule({ duration: minutes, scheduledStart, teacherId: req.user.teacher_id });
+      const labId = v.positiveInteger(lab_id, 'lab_id');
+      const subjectId = v.positiveInteger(subject_id, 'subject_id');
+      const { session, status } = await labSessionService.startOrSchedule({ duration: minutes, scheduledStart, teacherId: req.user.teacher_id, labId, subjectId });
       logger.info('lab.start', {
-        teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, status, correlation_id: req.correlationId,
+        teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, lab_id: labId, subject_id: subjectId, status, correlation_id: req.correlationId,
       });
       res.json({ message: status === 'active' ? 'Lab session started' : 'Lab session scheduled', session, status });
     } catch (error) {
@@ -90,14 +94,14 @@ function registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdju
   /**
    * POST /api/end-lab
    * Ends the running occurrence early, or cancels a scheduled one (FR-LM-06/07).
-   * Body (optional): { lab_session_id } - default: the running occurrence, else the next scheduled one.
+   * Body (optional): { lab_session_id } - default: the teacher's own running occurrence, else their next scheduled one.
    * 200 { message, session } (session null when there was nothing to end); 404 NO_SESSION; 409 INVALID_STATE.
    */
   app.post('/api/end-lab', requireAuth, async (req, res, next) => {
     try {
       const raw = req.body ? req.body.lab_session_id : undefined;
       const labSessionId = v.isAbsent(raw) ? null : v.positiveInteger(raw, 'lab_session_id');
-      const { session, action } = await labSessionService.endOrCancel({ labSessionId });
+      const { session, action } = await labSessionService.endOrCancel({ labSessionId, teacherId: req.user.teacher_id });
       logger.info(action === 'cancelled' ? 'lab.cancel' : 'lab.end', {
         teacher_id: req.user.teacher_id, lab_session_id: session ? session.lab_session_id : null, correlation_id: req.correlationId,
       });

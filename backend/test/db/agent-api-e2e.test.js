@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // Phase 6 end-to-end over HTTP: the real app (createApp) with a real pg pool on the TEST database,
 // listening on 127.0.0.1 only, with a controllable clock. Covers the agent lifecycle as seen by an agent
 // and a teacher: login, heartbeat, Wi-Fi loss within grace, re-login (supersede, old token revoked),
@@ -45,7 +46,7 @@ describe('agent API end-to-end (PostgreSQL + HTTP)', { skip: !DB && 'set LAB_TRA
   before(async () => {
     pool = poolFor(DB);
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' });
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION });
     const hash = await bcrypt.hash(PASSWORD, 10);
     await pool.query("INSERT INTO lab_sessions (lab_id, lab_name) VALUES (1, 'OS Lab')");
     await pool.query("INSERT INTO students (usn, name, login_id, password_hash) VALUES ('1XX24CS001', 'Alice', 'alice', $1), ('1XX24CS002', 'Bob', 'bob', $1)", [hash]);

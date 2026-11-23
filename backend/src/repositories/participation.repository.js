@@ -52,6 +52,15 @@ class ParticipationRepository {
 
   // Finds existing participation or creates a new one for (lab_session_id, usn).
   // Returns { participation, resumed: boolean }.
+  // Phase 9A: the occurrences (among labSessionIds) in which the student already participates.
+  async findSessionsWithParticipation(usn, labSessionIds) {
+    const result = await this.#pool.query(
+      'SELECT lab_session_id FROM lab_participations WHERE usn = $1 AND lab_session_id = ANY($2::INTEGER[])',
+      [usn, labSessionIds]
+    );
+    return result.rows.map((r) => r.lab_session_id);
+  }
+
   async findOrCreate({ labSessionId, usn, now = new Date() }, client) {
     const executor = client || this.#pool;
     const nowIso = now instanceof Date ? now.toISOString() : new Date(now).toISOString();

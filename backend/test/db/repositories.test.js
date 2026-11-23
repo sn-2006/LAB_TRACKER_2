@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // P4-3/P4-4 SQL verified against real PostgreSQL (TEST database): the parameterised start-lab insert
 // and the legacy session lookup. Skipped unless LAB_TRACKER_TEST_DATABASE is set (npm run test:db).
 const { test, describe, before, after } = require('node:test');
@@ -15,7 +16,7 @@ describe('repository SQL (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DAT
   before(async () => {
     pool = poolFor(DB);
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' }); // Phase 8: inserts write created_by (0004)
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION }); // Phase 8: inserts write created_by (0004)
     await pool.query("INSERT INTO lab_sessions (lab_id, lab_name) VALUES (1, 'Demo lab')");
   });
   after(async () => { await resetSchema(pool, DB); await pool.end(); });

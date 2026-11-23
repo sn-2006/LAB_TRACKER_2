@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // Phase 8 (8.8): legacy data cleanup tool (FR-AD-07) on a TEST database.
 // Skipped unless LAB_TRACKER_TEST_DATABASE is set (npm run test:db).
 const { test, describe, before, after, beforeEach } = require('node:test');
@@ -20,7 +21,7 @@ describe('cleanup-legacy-data (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TES
   after(async () => { await resetSchema(pool, DB); await pool.end(); });
   beforeEach(async () => {
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' });
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION });
     await pool.query("INSERT INTO lab_sessions (lab_id) VALUES (1)");
     await pool.query("INSERT INTO students (usn, login_id) VALUES ('U1','a'), ('U2','b'), ('U3','c')");
   });

@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // Phase 8 against real PostgreSQL (TEST database) through the real HTTP app on 127.0.0.1:
 //   8.2 lab lifecycle (FR-LM-01..03/06..08), 8.4 attendance (FR-AT-01..06), 8.3 teacher timeline and
 //   active sessions (FR-TM-01..06), 8.8 history/search (FR-HI-01..04), NFR-REL-04/08.
@@ -34,8 +35,10 @@ describe('Phase 8 lifecycle, attendance, timeline, history (PostgreSQL + HTTP)',
   const teacher = jwt.sign({ teacher_id: 1, login_id: 'teacher.demo', name: 'T', role: 'teacher' }, SECRET,
     { algorithm: 'HS256', expiresIn: '1h', subject: '1', issuer: 'lab-tracker', audience: 'lab-tracker-api' });
   const call = async (method, path, body, token = teacher) => {
+    // Phase 9A: start-lab needs a laboratory and a subject (seeded below as 1 / 1).
+    const payload = path === '/api/start-lab' && body ? { lab_id: 1, subject_id: 1, ...body } : body;
     const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body) });
+      body: payload === undefined ? undefined : JSON.stringify(payload) });
     const text = await res.text();
     return { status: res.status, json: text ? JSON.parse(text) : null };
   };
@@ -61,9 +64,10 @@ describe('Phase 8 lifecycle, attendance, timeline, history (PostgreSQL + HTTP)',
   beforeEach(async () => {
     offsetMs = 0;
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' });
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION });
     await pool.query("INSERT INTO teachers (teacher_id, teacher_code, login_id, name, password_hash) VALUES (1, 'T1', 'teacher.demo', 'Demo Teacher', $1)", [hash]);
     await pool.query("INSERT INTO lab_sessions (lab_id, lab_name) VALUES (1, 'OS Lab')");
+    await pool.query("INSERT INTO subjects (subject_id, subject_code, subject_name) VALUES (1, 'OS', 'Operating Systems')");
     await pool.query(`INSERT INTO students (usn, name, login_id, password_hash) VALUES
       ('1XX24CS001', 'Alice', 'alice', $1), ('1XX24CS002', 'Bob', 'bob', $1), ('1XX24CS003', 'Carol', 'carol', $1)`, [hash]);
   });

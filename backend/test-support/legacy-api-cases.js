@@ -18,6 +18,10 @@ const lockOk = { rows: [{ pg_advisory_xact_lock: '' }], rowCount: 1 };
 const noOverlap = { rows: [], rowCount: 0 };
 const endedLab = { ...activeLab, end_time: PAST_END, ended_at: PAST_END, is_active: false };
 const cancelledLab = { ...scheduledLab, cancelled_at: PAST_END, is_active: false };
+// Phase 9A: start-lab looks up the laboratory and the subject first.
+const labFound = { rows: [{ lab_id: 1, lab_name: 'CSE Lab 1', department: 'CSE', location: 'Block A', in_service: true }] };
+const subjectFound = { rows: [{ subject_id: 2, subject_code: 'OS', subject_name: 'Operating Systems', is_active: true }] };
+const LS = { lab_id: 1, subject_id: 2 };
 const legacyOccurrence = { rows: [{ lab_session_id: 5, created_by: null, start_time: PAST, end_time: PAST_END, attendance_finalized_at: null }] };
 
 module.exports = [
@@ -61,14 +65,17 @@ module.exports = [
   // --- lab occurrences ---
   { name: 'start-lab without token', method: 'POST', path: '/api/start-lab', body: { duration: 60 } },
   { name: 'start-lab missing duration', method: 'POST', path: '/api/start-lab', auth: 'valid', body: {} },
-  { name: 'start-lab now', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 60 }, script: [lockOk, noOverlap, { rows: [activeLab] }] },
-  { name: 'start-lab scheduled', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: '2099-01-01T10:00:00.000Z' }, script: [lockOk, noOverlap, { rows: [scheduledLab] }] },
-  { name: 'start-lab overlap (Phase 8)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: '2099-01-01T10:15:00.000Z' }, script: [lockOk, { rows: [{ lab_session_id: 6 }], rowCount: 1 }] },
-  { name: 'start-lab duration over MAX_LAB_MINUTES (Phase 8)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 481 } },
-  { name: 'start-lab start in the past (Phase 8)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: '2020-01-01T10:00:00.000Z' } },
-  { name: 'start-lab invalid scheduled_start', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: 'not-a-date' } },
-  { name: 'start-lab db error', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 60 }, script: [{ error: 'db down' }] },
-  // Phase 8: findActiveAt -> endEarly -> close that lab's connections and participations -> legacy sessions -> attendance (legacy lab: skipped)
+  { name: 'start-lab now', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 60, ...LS }, script: [labFound, subjectFound, lockOk, noOverlap, { rows: [{ ...activeLab, subject_id: 2 }] }] },
+  { name: 'start-lab scheduled', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: '2099-01-01T10:00:00.000Z', ...LS }, script: [labFound, subjectFound, lockOk, noOverlap, { rows: [{ ...scheduledLab, subject_id: 2 }] }] },
+  { name: 'start-lab overlap (Phase 8)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: '2099-01-01T10:15:00.000Z', ...LS }, script: [labFound, subjectFound, lockOk, { rows: [{ lab_session_id: 6, same_lab: true }], rowCount: 1 }] },
+  { name: 'start-lab duration over MAX_LAB_MINUTES (Phase 8)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 481, ...LS } },
+  { name: 'start-lab start in the past (Phase 8)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: '2020-01-01T10:00:00.000Z', ...LS } },
+  { name: 'start-lab invalid scheduled_start', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, scheduled_start: 'not-a-date', ...LS } },
+  { name: 'start-lab db error', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 60, ...LS }, script: [{ error: 'db down' }, { error: 'db down' }] },
+  { name: 'start-lab without laboratory and subject (Phase 9)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 60 } },
+  { name: 'start-lab laboratory not found (Phase 9)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 60, lab_id: 99, subject_id: 2 }, script: [{ rows: [] }, subjectFound] },
+  { name: 'start-lab teacher already busy in another laboratory (Phase 9)', method: 'POST', path: '/api/start-lab', auth: 'valid', body: { duration: 30, ...LS }, script: [labFound, subjectFound, lockOk, { rows: [{ lab_session_id: 7, same_lab: false }], rowCount: 1 }] },
+  // Phase 9A: the teacher's own running occurrence (else own next) -> endEarly -> close that lab's connections and participations -> legacy sessions -> attendance (legacy lab: skipped)
   { name: 'end-lab with session', method: 'POST', path: '/api/end-lab', auth: 'valid', script: [{ rows: [activeLab] }, { rows: [endedLab] }, { rows: [], rowCount: 2 }, { rows: [], rowCount: 2 }, { rows: [], rowCount: 1 }, legacyOccurrence] },
   { name: 'end-lab nothing to end', method: 'POST', path: '/api/end-lab', auth: 'valid', script: [{ rows: [] }, { rows: [] }] },
   { name: 'end-lab cancels the scheduled lab (Phase 8)', method: 'POST', path: '/api/end-lab', auth: 'valid', script: [{ rows: [] }, { rows: [scheduledLab] }, { rows: [cancelledLab] }] },

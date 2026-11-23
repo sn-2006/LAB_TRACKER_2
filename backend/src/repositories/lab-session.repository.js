@@ -2,7 +2,8 @@
 // Data access for lab occurrences (table active_lab_sessions; domain class LabSession).
 // Time handling: start_time/end_time are legacy TIMESTAMP columns in the server time zone (TD-18); every
 // application time written to them is cast to TIMESTAMPTZ first (see participation.repository.js).
-// lab_id stays the fixed default lab 1 (OD-05 default, FR-LM-09).
+// Phase 9A: every new occurrence names its laboratory (lab_id -> lab_sessions) and subject (subject_id);
+// sessions in different laboratories may run at the same time.
 
 // Serialises "check overlap, then insert" between concurrent start/schedule requests (FR-LM-03).
 const START_LOCK_KEY = 74001235;
@@ -16,37 +17,40 @@ class LabSessionRepository {
 
   // Plain insert (no checks). $2 is the scheduled start as an ISO string, or NULL for "start now";
   // NOW() is the transaction time, so both COALESCE calls yield the same start.
-  async insertOccurrence({ scheduledStart, duration, teacherId = null }, client) {
+  async insertOccurrence({ scheduledStart, duration, teacherId = null, labId, subjectId }, client) {
     const executor = client || this.#pool;
     const start = scheduledStart ? new Date(scheduledStart).toISOString() : null;
     const result = await executor.query(`
-      INSERT INTO active_lab_sessions (lab_id, start_time, end_time, is_active, created_by)
-      VALUES (1, COALESCE($2::TIMESTAMPTZ, NOW()), COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL, TRUE, $3)
+      INSERT INTO active_lab_sessions (lab_id, subject_id, start_time, end_time, is_active, created_by)
+      VALUES ($4, $5, COALESCE($2::TIMESTAMPTZ, NOW()), COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL, TRUE, $3)
       RETURNING *;
-    `, [`${duration} minutes`, start, teacherId]);
+    `, [`${duration} minutes`, start, teacherId, labId, subjectId]);
     return result.rows[0];
   }
 
-  // Phase 8 (FR-LM-01..03/08): inserts unless the interval overlaps an occurrence that is not cancelled
-  // and not ended early. Returns { session } or { overlap: true }.
-  async insertOccurrenceChecked({ scheduledStart, duration, teacherId }) {
+  // Phase 8 (FR-LM-01..03/08), Phase 9A: inserts unless the interval overlaps an occurrence (not cancelled,
+  // not ended early) in the SAME laboratory or of the SAME teacher. Returns { session } or
+  // { overlap: 'laboratory' | 'teacher' }.
+  async insertOccurrenceChecked({ scheduledStart, duration, teacherId, labId, subjectId }) {
     const client = await this.#pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1)', [START_LOCK_KEY]);
       const start = scheduledStart ? new Date(scheduledStart).toISOString() : null;
       const overlap = await client.query(`
-        SELECT lab_session_id FROM active_lab_sessions
+        SELECT lab_session_id, (lab_id = $3) AS same_lab FROM active_lab_sessions
         WHERE is_active = TRUE AND cancelled_at IS NULL
+          AND (lab_id = $3 OR created_by = $4)
           AND start_time < COALESCE($2::TIMESTAMPTZ, NOW()) + $1::INTERVAL
           AND end_time > COALESCE($2::TIMESTAMPTZ, NOW())
+        ORDER BY (lab_id = $3) DESC
         LIMIT 1;
-      `, [`${duration} minutes`, start]);
+      `, [`${duration} minutes`, start, labId, teacherId]);
       if (overlap.rowCount > 0) {
         await client.query('ROLLBACK');
-        return { overlap: true };
+        return { overlap: overlap.rows[0].same_lab ? 'laboratory' : 'teacher' };
       }
-      const session = await this.insertOccurrence({ scheduledStart, duration, teacherId }, client);
+      const session = await this.insertOccurrence({ scheduledStart, duration, teacherId, labId, subjectId }, client);
       await client.query('COMMIT');
       return { session };
     } catch (error) {
@@ -126,10 +130,55 @@ class LabSessionRepository {
     return result.rows[0] || null;
   }
 
-  async findById(labSessionId) {
+  // Phase 9A: the teacher's own running occurrence at now (default target of end-lab).
+  async findRunningOfTeacher(teacherId, now) {
     const result = await this.#pool.query(`
       SELECT * FROM active_lab_sessions
-      WHERE lab_session_id = $1;
+      WHERE is_active = TRUE AND cancelled_at IS NULL AND created_by = $1
+        AND $2::TIMESTAMPTZ >= start_time AND $2::TIMESTAMPTZ <= end_time
+      ORDER BY start_time DESC LIMIT 1;
+    `, [teacherId, new Date(now).toISOString()]);
+    return result.rows[0] || null;
+  }
+
+  async findNextOfTeacher(teacherId, now) {
+    const result = await this.#pool.query(`
+      SELECT * FROM active_lab_sessions
+      WHERE is_active = TRUE AND cancelled_at IS NULL AND created_by = $1 AND start_time > $2::TIMESTAMPTZ
+      ORDER BY start_time ASC LIMIT 1;
+    `, [teacherId, new Date(now).toISOString()]);
+    return result.rows[0] || null;
+  }
+
+  // Running and upcoming occurrences with names (teacher dashboard, agent lab choice).
+  // labId restricts to one laboratory (Lab Assistant); runningOnly drops scheduled ones.
+  async listLive(now, { labId = null, runningOnly = false } = {}) {
+    const result = await this.#pool.query(`
+      SELECT als.lab_session_id, als.lab_id, l.lab_name, als.subject_id, s.subject_code, s.subject_name,
+             als.created_by, t.name AS teacher_name,
+             als.start_time::TIMESTAMPTZ AS start_time, als.end_time::TIMESTAMPTZ AS end_time,
+             (als.start_time <= $1::TIMESTAMPTZ) AS running
+      FROM active_lab_sessions als
+      LEFT JOIN lab_sessions l ON l.lab_id = als.lab_id
+      LEFT JOIN subjects s ON s.subject_id = als.subject_id
+      LEFT JOIN teachers t ON t.teacher_id = als.created_by
+      WHERE als.is_active = TRUE AND als.cancelled_at IS NULL AND als.end_time >= $1::TIMESTAMPTZ
+        AND ($2::INTEGER IS NULL OR als.lab_id = $2)
+        AND (NOT $3::BOOLEAN OR als.start_time <= $1::TIMESTAMPTZ)
+      ORDER BY als.start_time ASC, als.lab_session_id ASC
+      LIMIT 100;
+    `, [new Date(now).toISOString(), labId, runningOnly]);
+    return result.rows;
+  }
+
+  async findById(labSessionId) {
+    const result = await this.#pool.query(`
+      SELECT als.*, l.lab_name, s.subject_code, s.subject_name, t.name AS teacher_name
+      FROM active_lab_sessions als
+      LEFT JOIN lab_sessions l ON l.lab_id = als.lab_id
+      LEFT JOIN subjects s ON s.subject_id = als.subject_id
+      LEFT JOIN teachers t ON t.teacher_id = als.created_by
+      WHERE als.lab_session_id = $1;
     `, [labSessionId]);
     return result.rows[0] || null;
   }
@@ -148,9 +197,11 @@ class LabSessionRepository {
 
   // FR-HI-01: occurrences, newest first, with state, creating teacher and participant count.
   // Times as TIMESTAMPTZ so the client gets exact instants.
-  async listOccurrences({ limit = 50, offset = 0, now = new Date() } = {}) {
+  // Phase 9A: with laboratory, subject and duration; labId restricts to one laboratory (Lab Assistant).
+  async listOccurrences({ limit = 50, offset = 0, now = new Date(), labId = null } = {}) {
     const result = await this.#pool.query(`
-      SELECT als.lab_session_id,
+      SELECT als.lab_session_id, als.lab_id, l.lab_name, als.subject_id, sub.subject_code, sub.subject_name,
+             round(extract(epoch FROM (als.end_time - als.start_time)) / 60)::int AS duration_minutes,
              als.start_time::TIMESTAMPTZ AS start_time, als.end_time::TIMESTAMPTZ AS end_time,
              als.cancelled_at, als.ended_at, als.attendance_finalized_at, als.created_by,
              t.name AS created_by_name,
@@ -171,9 +222,12 @@ class LabSessionRepository {
         FROM attendance_records ar WHERE ar.lab_session_id = als.lab_session_id
       ) ac ON TRUE
       LEFT JOIN teachers t ON t.teacher_id = als.created_by
+      LEFT JOIN lab_sessions l ON l.lab_id = als.lab_id
+      LEFT JOIN subjects sub ON sub.subject_id = als.subject_id
+      WHERE ($4::INTEGER IS NULL OR als.lab_id = $4)
       ORDER BY als.start_time DESC, als.lab_session_id DESC
       LIMIT $1 OFFSET $2;
-    `, [limit, offset, new Date(now).toISOString()]);
+    `, [limit, offset, new Date(now).toISOString(), labId]);
     return result.rows;
   }
 

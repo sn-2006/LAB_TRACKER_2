@@ -10,6 +10,11 @@ class LoginFailedError extends Error {
   constructor(message) { super(message); this.name = 'LoginFailedError'; }
 }
 
+// Phase 9A: the student is not in the cohort of any running laboratory session (403 NOT_ENROLLED).
+class NotEnrolledError extends Error {
+  constructor(message) { super(message); this.name = 'NotEnrolledError'; }
+}
+
 class NoActiveLabError extends Error {
   constructor(nextLab) {
     super('No lab session is currently active');
@@ -58,20 +63,21 @@ class Authenticator {
     this.#now = now;
   }
 
-  async authenticate({ defaultLoginId, client, attempts = LIMITS.loginAttempts }) {
+  async authenticate({ defaultLoginId, client, labId = null, attempts = LIMITS.loginAttempts }) {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       const typed = await this.#io.prompt(defaultLoginId ? `Login ID [${defaultLoginId}]: ` : 'Login ID: ');
       const loginId = typed || defaultLoginId || '';
       if (!loginId) { this.#io.print('A login ID is required.'); continue; }
       const sentAt = this.#now();
       try {
-        const body = await this.#apiClient.login({ loginId, password: await this.#io.promptHidden('Password: '), client });
+        const body = await this.#loginWithChoice({ loginId, password: await this.#io.promptHidden('Password: '), client, labId });
         const session = sessionFromLogin(body, { loginId, sentAt, receivedAt: this.#now() });
         this.#apiClient.setToken(session.token);
         return session;
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         if (error.kind === 'no_active_lab') throw new NoActiveLabError(error.body && error.body.next_lab);
+        if (error.status === 403 && error.code === 'NOT_ENROLLED') throw new NotEnrolledError(error.message);
         if (error.kind === 'auth') {
           this.#io.print(attempt < attempts ? 'Login failed: wrong login ID or password. Please try again.' : 'Login failed.');
           continue;
@@ -82,6 +88,29 @@ class Authenticator {
     }
     throw new LoginFailedError(`Login failed ${attempts} times.`);
   }
+
+  // Phase 9A: several laboratories run at once -> the server answers 409 LAB_CHOICE_REQUIRED with the
+  // choices; the student picks one by number and the login is repeated with that lab_id (the password
+  // stays in this call's scope only).
+  async #loginWithChoice({ loginId, password, client, labId }) {
+    try {
+      return await this.#apiClient.login({ loginId, password, client, labId });
+    } catch (error) {
+      const choices = error instanceof ApiError && error.status === 409 && error.code === 'LAB_CHOICE_REQUIRED'
+        && error.body && Array.isArray(error.body.choices) ? error.body.choices : null;
+      if (!choices || choices.length === 0) throw error;
+      this.#io.print('Several laboratories are running. Choose yours:');
+      choices.forEach((c, i) => this.#io.print(`  ${i + 1}) ${c.lab_name || `Laboratory ${c.lab_id}`}: ${c.subject_name || c.subject_code || 'subject not set'}${c.teacher_name ? ` (${c.teacher_name})` : ''}`));
+      for (let tries = 0; tries < 3; tries++) {
+        const n = Number(await this.#io.prompt(`Laboratory [1-${choices.length}]: `));
+        if (Number.isInteger(n) && n >= 1 && n <= choices.length) {
+          return this.#apiClient.login({ loginId, password, client, labId: choices[n - 1].lab_id });
+        }
+        this.#io.print('Please type one of the numbers shown.');
+      }
+      throw new LoginFailedError('No laboratory chosen.');
+    }
+  }
 }
 
-module.exports = { Authenticator, LoginFailedError, NoActiveLabError, decodeClaims, sessionFromLogin };
+module.exports = { Authenticator, LoginFailedError, NoActiveLabError, NotEnrolledError, decodeClaims, sessionFromLogin };

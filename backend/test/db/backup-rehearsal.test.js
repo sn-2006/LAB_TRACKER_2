@@ -83,7 +83,7 @@ describe('backup and rehearsal tools (PostgreSQL)', { skip: !DB && 'set LAB_TRAC
     const r = run('db-rehearsal.js', ['--dump', dump, '--contract']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /fingerprint check: matches baseline/);
-    assert.match(r.stdout, /applied: 0001, 0002, 0004, 0005, 0006, 0007, 0008, 0009\r?\n/);
+    assert.match(r.stdout, /applied: 0001, 0002, 0004, 0005, 0006, 0007, 0008, 0009, 0010\r?\n/);
     assert.match(r.stdout, /applied: 0003\r?\n/, '0003 last, after clearing');
     assert.match(r.stdout, /Hashed: 1/);
     assert.match(r.stdout, /Plaintext cleared: 1/);

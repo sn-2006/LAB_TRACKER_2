@@ -6,6 +6,9 @@
 //   end (running)         end time = now, ended_at set; only THAT occurrence's connections and
 //                         participations are closed (TEACHER_ENDED); attendance frozen
 //   cancel (scheduled)    cancelled_at set; start and end times unchanged
+// Phase 9A: every new occurrence has a laboratory (in service) and an active subject; overlap is refused
+// in the same laboratory or for the same teacher, so different laboratories run concurrently. The
+// default end/cancel target is the calling teacher's own running (else next) occurrence.
 const { AppError } = require('../http/app-error');
 
 class LabSessionService {
@@ -13,19 +16,21 @@ class LabSessionService {
   #studentSessionRepo;
   #participationRepo;
   #attendanceService;
+  #catalogueService;
   #config;
   #clock;
 
-  constructor({ labSessionRepo, studentSessionRepo, participationRepo = null, attendanceService = null, config = {}, clock = () => new Date() }) {
+  constructor({ labSessionRepo, studentSessionRepo, participationRepo = null, attendanceService = null, catalogueService = null, config = {}, clock = () => new Date() }) {
     this.#labSessionRepo = labSessionRepo;
     this.#studentSessionRepo = studentSessionRepo;
     this.#participationRepo = participationRepo;
     this.#attendanceService = attendanceService;
+    this.#catalogueService = catalogueService;
     this.#config = config;
     this.#clock = clock;
   }
 
-  async startOrSchedule({ duration, scheduledStart, teacherId = null }) {
+  async startOrSchedule({ duration, scheduledStart, teacherId = null, labId, subjectId }) {
     const now = this.#clock();
     const max = this.#config.maxLabMinutes || 480;
     if (duration > max) throw new AppError(400, 'INVALID_DURATION', `duration must be between 1 and ${max} minutes`);
@@ -33,8 +38,10 @@ class LabSessionService {
     if (scheduledStart && new Date(scheduledStart).getTime() < now.getTime() - tolerance) {
       throw new AppError(400, 'START_IN_PAST', 'scheduled_start lies in the past');
     }
-    const result = await this.#labSessionRepo.insertOccurrenceChecked({ scheduledStart, duration, teacherId });
-    if (result.overlap) throw new AppError(409, 'OVERLAP', 'Another lab session is running or scheduled in this time');
+    if (this.#catalogueService) await this.#catalogueService.requireSelectable(labId, subjectId);
+    const result = await this.#labSessionRepo.insertOccurrenceChecked({ scheduledStart, duration, teacherId, labId, subjectId });
+    if (result.overlap === 'teacher') throw new AppError(409, 'OVERLAP', 'You already have a lab session running or scheduled in this time');
+    if (result.overlap) throw new AppError(409, 'OVERLAP', 'This laboratory already has a lab session running or scheduled in this time');
     const session = result.session;
     // "Start now" uses the database time (NOW()), which is later than `now` above: always active.
     const status = !scheduledStart || new Date(session.start_time) <= this.#clock() ? 'active' : 'scheduled';
@@ -44,7 +51,7 @@ class LabSessionService {
   // Ends the running occurrence or cancels the scheduled one. With labSessionId the target is explicit;
   // without, it is the running occurrence, else the next scheduled one (dashboard behaviour).
   // Returns { session, action: 'ended' | 'cancelled' | null }.
-  async endOrCancel({ labSessionId = null } = {}) {
+  async endOrCancel({ labSessionId = null, teacherId = null } = {}) {
     const now = this.#clock();
     let target;
     let running;
@@ -55,9 +62,9 @@ class LabSessionService {
       if (new Date(target.end_time) < now) throw new AppError(409, 'INVALID_STATE', 'Lab session already ended');
       running = new Date(target.start_time) <= now;
     } else {
-      target = await this.#labSessionRepo.findActiveAt(now);
+      target = await this.#labSessionRepo.findRunningOfTeacher(teacherId, now);
       running = Boolean(target);
-      if (!target) target = await this.#labSessionRepo.findNextAfter(now);
+      if (!target) target = await this.#labSessionRepo.findNextOfTeacher(teacherId, now);
       if (!target) return { session: null, action: null };
     }
 
@@ -73,7 +80,7 @@ class LabSessionService {
       await this.#participationRepo.withTransaction((tx) =>
         this.#participationRepo.closeAllForSession(ended.lab_session_id, 'TEACHER_ENDED', now, tx));
     }
-    await this.#studentSessionRepo.closeOpenLegacy(now);
+    await this.#studentSessionRepo.closeOpenLegacy(now, ended.lab_id);
     if (this.#attendanceService) await this.#attendanceService.finalize(ended.lab_session_id, now);
     return { session: ended, action: 'ended' };
   }
@@ -92,6 +99,11 @@ class LabSessionService {
 
   getById(labSessionId) {
     return this.#labSessionRepo.findById(labSessionId);
+  }
+
+  // Running and upcoming occurrences in all laboratories (or one: labId).
+  listLive({ labId = null, runningOnly = false } = {}) {
+    return this.#labSessionRepo.listLive(this.#clock(), { labId, runningOnly });
   }
 }
 

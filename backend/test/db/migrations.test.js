@@ -31,10 +31,12 @@ describe('migrations (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DATABAS
   test('fresh database: up applies 0000-0002 and stops before manual 0003', async () => {
     assert.deepEqual(await runner().up(), ['0000', '0001', '0002']);
     const s = await runner().status();
-    assert.equal(s.migrations.length, 10);
+    // 0000-0009 (Phase 4-8) plus later migrations (Phase 9: 0010+), all pending after 0002.
+    assert.equal(s.migrations.length, loadMigrations().length);
+    assert.ok(s.migrations.length >= 10);
     assert.deepEqual(
       s.migrations.map((m) => m.state),
-      ['applied', 'applied', 'applied', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending']
+      ['applied', 'applied', 'applied', ...s.migrations.slice(3).map(() => 'pending')]
     );
     assert.equal(s.migrations[3].manual, true);
   });
@@ -408,7 +410,7 @@ describe('migrations (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DATABAS
     assert.deepEqual(applied, ['0000', '0001', '0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009']);
 
     const s = await runner().status();
-    assert.equal(s.migrations.every((m) => m.state === 'applied'), true);
+    assert.equal(s.migrations.slice(0, 10).every((m) => m.state === 'applied'), true, '0000-0009 applied (later ones are not part of this round trip)');
 
     // Re-running up is a no-op
     assert.deepEqual(await runner().up({ to: '0009' }), []);
@@ -419,12 +421,12 @@ describe('migrations (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DATABAS
 
     const s2 = await runner().status();
     assert.deepEqual(s2.migrations.slice(0, 4).map((m) => m.state), ['applied', 'applied', 'applied', 'applied']);
-    assert.deepEqual(s2.migrations.slice(4).map((m) => m.state), ['pending', 'pending', 'pending', 'pending', 'pending', 'pending']);
+    assert.deepEqual(s2.migrations.slice(4, 10).map((m) => m.state), ['pending', 'pending', 'pending', 'pending', 'pending', 'pending']);
 
     // Re-apply 0004..0009
     const reapplied = await runner().up({ to: '0009' });
     assert.deepEqual(reapplied, ['0004', '0005', '0006', '0007', '0008', '0009']);
-    assert.equal((await runner().status()).migrations.every((m) => m.state === 'applied'), true);
+    assert.equal((await runner().status()).migrations.slice(0, 10).every((m) => m.state === 'applied'), true);
   });
 
   test('CLI: guards refuse before connecting; status and up work on the test database', () => {

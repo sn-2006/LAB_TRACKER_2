@@ -70,8 +70,11 @@ class ApiClient {
 
   health() { return this.#request('GET', '/api/health'); }
 
-  login({ loginId, password, client }) {
-    return this.#request('POST', '/api/agent/login', { login_id: loginId, password, client });
+  // Phase 9A: labId (optional) chooses the laboratory when several run at the same time.
+  login({ loginId, password, client, labId = null }) {
+    const body = { login_id: loginId, password, client };
+    if (labId !== null) body.lab_id = labId;
+    return this.#request('POST', '/api/agent/login', body);
   }
 
   getStatus() { return this.#request('GET', '/api/agent/status'); }

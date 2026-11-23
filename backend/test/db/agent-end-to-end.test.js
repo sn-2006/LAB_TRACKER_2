@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // Phase 7 end-to-end: the REAL agent (agent/src, MonitoringAgent with queue, monitors, delivery, heartbeat)
 // against the REAL backend (createApp + pg pool) on the TEST database, both on 127.0.0.1. The student's
 // shell is replaced by a Node process writing Bash-format hook records (the real hooks are tested in
@@ -49,7 +50,7 @@ describe('agent end-to-end (agent + backend + PostgreSQL)', { skip: !DB && 'set 
   before(async () => {
     pool = poolFor(DB);
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' });
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION });
     await pool.query("INSERT INTO lab_sessions (lab_id, lab_name) VALUES (1, 'OS Lab')");
     await pool.query("INSERT INTO students (usn, name, login_id, password_hash) VALUES ('1XX24CS001', 'Alice', 'alice', $1)", [await bcrypt.hash(PASSWORD, 10)]);
     await pool.query("INSERT INTO active_lab_sessions (lab_id, start_time, end_time) VALUES (1, NOW() - INTERVAL '10 minutes', NOW() + INTERVAL '60 minutes')");

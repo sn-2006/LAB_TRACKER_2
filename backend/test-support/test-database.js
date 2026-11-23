@@ -79,6 +79,9 @@ function integrationDatabase() {
   return name ? assertTestDatabaseName(name) : null;
 }
 
+// Newest migration: integration tests migrate to it (0003 included, as the tests run on fresh data).
+const LATEST_MIGRATION = '0010';
+
 module.exports = {
-  assertTestDatabaseName, connectionSettings, childEnv, poolFor, ensureDatabase, dropDatabase, resetSchema, integrationDatabase,
+  LATEST_MIGRATION, assertTestDatabaseName, connectionSettings, childEnv, poolFor, ensureDatabase, dropDatabase, resetSchema, integrationDatabase,
 };

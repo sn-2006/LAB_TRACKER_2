@@ -28,8 +28,9 @@ test('login success/failure, lab start/end and legacy calls are logged without s
     const lab = { lab_session_id: 12, lab_id: 1, start_time: new Date(Date.now() - 1000).toISOString(), end_time: new Date(Date.now() + 3600e3).toISOString(), is_active: true };
     // Phase 8 sequences: start = lock, overlap check, insert; end = find running, end early, close its
     // connections + participations, close legacy sessions, attendance (occurrence lookup).
-    h.pool.reset([{ rows: [{}] }, { rows: [], rowCount: 0 }, { rows: [lab] }]);
-    assert.equal((await post(h, '/api/start-lab', { duration: 60 }, token)).status, 200);
+    // Phase 9A: laboratory + subject lookups first.
+    h.pool.reset([{ rows: [{ lab_id: 1, in_service: true }] }, { rows: [{ subject_id: 1, is_active: true }] }, { rows: [{}] }, { rows: [], rowCount: 0 }, { rows: [lab] }]);
+    assert.equal((await post(h, '/api/start-lab', { duration: 60, lab_id: 1, subject_id: 1 }, token)).status, 200);
     h.pool.reset([{ rows: [lab] }, { rows: [{ ...lab, is_active: false }] }, { rows: [], rowCount: 0 }, { rows: [], rowCount: 0 },
       { rows: [], rowCount: 0 }, { rows: [{ ...lab, created_by: 4, attendance_finalized_at: null, end_time: new Date(Date.now() + 3600e3) }] }]);
     assert.equal((await post(h, '/api/end-lab', {}, token)).status, 200);

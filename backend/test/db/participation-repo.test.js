@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // Integration tests for ParticipationRepository against PostgreSQL (TEST database).
 // Tests change groups D & E: lab_participations and student_lab_sessions (FR-PC-01..13, COR C1).
 const { test, describe, before, after } = require('node:test');
@@ -28,7 +29,7 @@ describe('participation repository and service (PostgreSQL)', { skip: !DB && 'se
   before(async () => {
     pool = poolFor(DB);
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' });
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION });
 
     partRepo = new ParticipationRepository({ pool });
     studentRepo = new StudentRepository({ pool });

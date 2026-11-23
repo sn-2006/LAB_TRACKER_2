@@ -20,6 +20,8 @@ describe('rollout order (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DATA
   let pool;
   const runner = () => new MigrationRunner({ pool });
   const states = async () => (await runner().status()).migrations.map((m) => m.state);
+  // Every non-manual migration after 0003: 0004-0009 (Phase 5-7) and later phases (0010+).
+  const LATER = () => loadMigrations().filter((m) => m.version > '0003' && !m.manual).map((m) => m.version);
 
   before(() => { pool = poolFor(DB); });
   after(async () => { await resetSchema(pool, DB); await pool.end(); });
@@ -32,10 +34,11 @@ describe('rollout order (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DATA
 
   test('plain up still stops before 0003; --skip-manual applies 0004-0009 and leaves 0003 pending', async () => {
     assert.deepEqual(await runner().up(), ['0001', '0002']);
-    assert.deepEqual(await runner().up({ skipManual: true }), ['0004', '0005', '0006', '0007', '0008', '0009']);
-    assert.deepEqual(await states(), ['baseline', 'applied', 'applied', 'pending', 'applied', 'applied', 'applied', 'applied', 'applied', 'applied']);
+    assert.deepEqual(await runner().up({ skipManual: true }), LATER());
+    assert.ok(LATER().includes('0009'));
+    assert.deepEqual(await states(), ['baseline', 'applied', 'applied', 'pending', ...LATER().map(() => 'applied')]);
     assert.deepEqual(await runner().up(), [], 'no GAP error, nothing implicit');
-    assert.deepEqual(await runner().up({ to: '0009', skipManual: true }), [], '--skip-manual never applies 0003 implicitly');
+    assert.deepEqual(await runner().up({ to: LATER().at(-1), skipManual: true }), [], '--skip-manual never applies 0003 implicitly');
     assert.equal((await runner().plan({ skipManual: true })).length, 0);
   });
 
@@ -51,7 +54,7 @@ describe('rollout order (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TEST_DATA
     assert.deepEqual(await runner().up({ to: '0003', skipManual: true }), ['0003']);
     assert.ok((await states()).every((s) => ['baseline', 'applied'].includes(s)));
     assert.deepEqual(await runner().down(), ['0003'], 'most recently applied first');
-    assert.deepEqual(await runner().down(), ['0009']);
+    assert.deepEqual(await runner().down(), [LATER().at(-1)]);
   });
 
   test('a non-manual pending migration below applied ones is still a GAP', async () => {

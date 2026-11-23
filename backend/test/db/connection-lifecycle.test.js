@@ -1,4 +1,5 @@
 'use strict';
+const { LATEST_MIGRATION } = require('../../test-support/test-database');
 // Phase 6 completion: connection lifecycle against real PostgreSQL (TEST database only).
 //   reconnection within grace, heartbeat-time expiry beyond grace, supersede + token invalidation,
 //   concurrent logins, expiry run (stale + ended lab), legacy sessions untouched, teacher view.
@@ -40,7 +41,7 @@ describe('connection lifecycle (PostgreSQL)', { skip: !DB && 'set LAB_TRACKER_TE
   before(async () => {
     pool = poolFor(DB);
     await resetSchema(pool, DB);
-    await new MigrationRunner({ pool }).up({ to: '0009' });
+    await new MigrationRunner({ pool }).up({ to: LATEST_MIGRATION });
     repo = new ParticipationRepository({ pool });
     tokens = new TokenService({ secret: SECRET });
     const auth = new AuthService({ teacherRepo: null, studentRepo: new StudentRepository({ pool }), tokenService: tokens, passwordHasher: new BcryptPasswordHasher({ cost: 10 }) });

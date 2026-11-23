@@ -16,7 +16,7 @@ const path = require('path');
 const { AGENT_VERSION, DEFAULT_TIMING, LIMITS, EXIT } = require('./constants');
 const { USAGE, ConfigError } = require('./config');
 const { ApiError } = require('./api-client');
-const { Authenticator, NoActiveLabError, LoginFailedError } = require('./auth');
+const { Authenticator, NoActiveLabError, LoginFailedError, NotEnrolledError } = require('./auth');
 const { Redactor } = require('./redact');
 const { EventFactory } = require('./event-factory');
 const { EventQueue } = require('./event-queue');
@@ -86,7 +86,7 @@ class MonitoringAgent {
     const client = { platform: os.platform(), hostname: os.hostname().slice(0, 255), shell: this.#adapter.getShellType(), agent_version: AGENT_VERSION };
     try {
       this.#session = await new Authenticator({ apiClient: this.#api, io: this.#io, now: this.#now })
-        .authenticate({ defaultLoginId: this.#config.defaultLoginId, client });
+        .authenticate({ defaultLoginId: this.#config.defaultLoginId, client, labId: this.#config.labId ?? null });
     } catch (error) {
       return this.#loginFailure(error);
     }
@@ -113,6 +113,10 @@ class MonitoringAgent {
       return EXIT.NO_ACTIVE_LAB;
     }
     if (error instanceof LoginFailedError) { this.#io.print(error.message); return EXIT.LOGIN_FAILED; }
+    if (error instanceof NotEnrolledError) {
+      this.#io.print(`${error.message}. Ask your teacher to enrol you in the subject of this lab session.`);
+      return EXIT.NO_ACTIVE_LAB;
+    }
     if (error instanceof ApiError && error.kind === 'retryable') { this.#io.print('The teacher laptop is not reachable. Try again.'); return EXIT.BACKEND_UNREACHABLE; }
     this.#io.print(`Login failed: ${error.message}`);
     return EXIT.LOGIN_FAILED;

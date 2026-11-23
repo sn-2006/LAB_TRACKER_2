@@ -1,6 +1,7 @@
 'use strict';
 // Agent API routes for student monitoring agent (design class: AgentRoutes).
 // Implements FR-SA-03..05, FR-PC-01..13, FR-ED-07, SEC-03, SEC-04, SEC-08.
+const v = require('../validation/validators');
 const { AppError, toAppError } = require('../http/app-error');
 
 const MAX_LOGIN_ID_LENGTH = 128;
@@ -63,7 +64,7 @@ function registerAgentRoutes(app, {
    * Body: { login_id, password, client: { platform, hostname, shell, agent_version } }
    */
   app.post('/api/agent/login', async (req, res, next) => {
-    const { login_id, password, client } = req.body || {};
+    const { login_id, password, client, lab_id } = req.body || {};
     if (!login_id || !password) {
       return next(new AppError(400, 'VALIDATION', 'login_id and password required'));
     }
@@ -78,8 +79,11 @@ function registerAgentRoutes(app, {
     }
 
     let clientInfo;
+    let labId = null;
     try {
       clientInfo = parseClientInfo(client);
+      // Phase 9A: optional laboratory choice when several laboratories run at once.
+      if (lab_id !== undefined && lab_id !== null) labId = v.positiveInteger(lab_id, 'lab_id');
     } catch (error) {
       return next(error);
     }
@@ -107,6 +111,7 @@ function registerAgentRoutes(app, {
         loginId: login_id,
         password,
         clientInfo,
+        labId,
         now: currentTime,
       });
 

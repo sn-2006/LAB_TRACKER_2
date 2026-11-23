@@ -79,19 +79,25 @@ class AgentConfig {
   static fromEnvAndArgs({ argv = [], env = process.env, cwd = process.cwd(), platform = process.platform, homedir = os.homedir(),
     username = safeUsername() } = {}) {
     const flags = parseArgs(argv);
-    const known = ['backend', 'workspace', 'data-dir', 'shell', 'login-id', 'help', 'version'];
+    const known = ['backend', 'workspace', 'data-dir', 'shell', 'login-id', 'lab', 'help', 'version'];
     for (const k of Object.keys(flags)) if (!known.includes(k)) throw new ConfigError(`Unknown option --${k}`);
 
     const backendRaw = flags.backend || env.LAB_BACKEND_URL || readDotenvValue(path.join(REPO_ROOT, '.env'), 'LAB_BACKEND_URL') || 'http://localhost:3001';
     const shell = flags.shell || null;
     if (shell !== null && !SHELLS.includes(shell)) throw new ConfigError('--shell must be bash or powershell');
     const loginId = flags['login-id'] || username || null;
+    let labId = null;
+    if (flags.lab !== undefined) {
+      if (!/^[1-9]d{0,8}$/.test(String(flags.lab))) throw new ConfigError('--lab must be a laboratory number, e.g. --lab 2');
+      labId = Number(flags.lab);
+    }
 
     return new AgentConfig({
       help: flags.help === true,
       version: flags.version === true,
       backendUrl: validateBackendUrl(backendRaw),
       defaultLoginId: loginId,
+      labId,
       workspaceOverride: flags.workspace ? path.resolve(cwd, flags.workspace) : null,
       workspaceBase: path.join(cwd, 'lab_users'),
       dataDir: path.resolve(cwd, flags['data-dir'] || defaultDataDir({ platform, env, homedir })),
@@ -122,6 +128,8 @@ const USAGE = `Usage: lab-agent [options]
   --backend <url>      Teacher laptop backend, e.g. http://192.168.1.20:3001
                        (default: LAB_BACKEND_URL, then the repository .env, then http://localhost:3001)
   --login-id <id>      Default login ID offered at the prompt (default: your OS user name)
+  --lab <number>       Laboratory to join when several laboratories run at the same time
+                       (default: chosen from your subject enrolment, otherwise you are asked)
   --workspace <dir>    Folder whose files are monitored (default: ./lab_users/<login-id>)
   --shell <name>       bash or powershell (default: PowerShell on Windows, Bash elsewhere)
   --data-dir <dir>     Local queue and state (default: ~/.lab-agent or %LOCALAPPDATA%\\LabAgent)

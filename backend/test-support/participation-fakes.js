@@ -26,6 +26,10 @@ class FakeLabSessionRepo {
   async findNextAfter() {
     return this.next;
   }
+  // Phase 9A: the heartbeat reads the student's own occurrence by id.
+  async findById(id) {
+    return this.active && this.active.lab_session_id === id ? this.active : null;
+  }
 }
 
 class FakeParticipationRepo {

@@ -28,6 +28,9 @@ const { AppError } = require('./http/app-error');
 const { MonitoringQueryService } = require('./services/monitoring-query.service');
 const { AttendanceService } = require('./services/attendance.service');
 const { LegacyStudentService } = require('./services/legacy-student.service');
+const { CatalogueService } = require('./services/catalogue.service');
+const { LaboratoryRepository } = require('./repositories/laboratory.repository');
+const { SubjectRepository } = require('./repositories/subject.repository');
 
 const { createRequireAuth, createRequireStudentAuth } = require('./middleware/require-auth');
 const { createRequestContext } = require('./middleware/request-context');
@@ -42,6 +45,7 @@ const { registerLabRoutes } = require('./routes/lab.routes');
 const { registerAttendanceRoutes } = require('./routes/attendance.routes');
 const { registerHistoryRoutes } = require('./routes/history.routes');
 const { registerLegacyStudentRoutes } = require('./routes/legacy-student.routes');
+const { registerCatalogueRoutes } = require('./routes/catalogue.routes');
 
 // Maximum JSON request body (SEC-10). Same value as the Express default, now explicit.
 const JSON_BODY_LIMIT = '100kb';
@@ -59,6 +63,8 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const healthRepo = new HealthRepository({ pool });
   const labDefinitionRepo = new LabDefinitionRepository({ pool });
   const timeAdjustmentRepo = new TimeAdjustmentRepository({ pool });
+  const laboratoryRepo = new LaboratoryRepository({ pool });
+  const subjectRepo = new SubjectRepository({ pool });
   const logFiles = new SessionLogFiles({ sessionsDir: config.sessionsDir });
 
   // --- services ---
@@ -68,12 +74,15 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const clock = () => new Date(now());
   // Phase 8: attendance computed with the domain policy (FR-AT) and frozen when a lab ends.
   const attendanceService = new AttendanceService({ attendanceRepo, config, clock });
-  const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo, participationRepo, attendanceService, config, clock });
+  // Phase 9A: laboratories and subjects; every new session names one of each.
+  const catalogueService = new CatalogueService({ laboratoryRepo, subjectRepo });
+  const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo, participationRepo, attendanceService, catalogueService, config, clock });
   const participationService = new ParticipationService({
     authService,
     labSessionRepo,
     participationRepo,
     tokenService,
+    subjectRepo,
     config,
     clock: () => new Date(now()),
   });
@@ -134,6 +143,7 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   registerLabRoutes(app, { labSessionService, labDefinitionRepo, timeAdjustmentRepo, requireAuth, logger });
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
   registerHistoryRoutes(app, { labSessionService, attendanceService, studentRepo, participationRepo, requireAuth });
+  registerCatalogueRoutes(app, { catalogueService, requireAuth, logger });
   // P4-4 (C4, FR-LG-01, D8): legacy student endpoints exist only when explicitly enabled.
   if (config.legacyStudentApi === true) {
     logger.warn('legacy.enabled', {

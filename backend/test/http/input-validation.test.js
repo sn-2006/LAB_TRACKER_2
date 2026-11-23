@@ -13,13 +13,17 @@ beforeEach(() => { h.pool.reset(); h.logs.length = 0; });
 async function post(path, body, { auth = true } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (auth) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(h.baseUrl + path, { method: 'POST', headers, body: JSON.stringify(body) });
+  // Phase 9A: start-lab needs a laboratory and a subject; tests that are not about them send ids 1/1.
+  const payload = path === '/api/start-lab' && body && typeof body === 'object' && !Array.isArray(body) ? { lab_id: 1, subject_id: 1, ...body } : body;
+  const res = await fetch(h.baseUrl + path, { method: 'POST', headers, body: JSON.stringify(payload) });
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 
 const row = { lab_session_id: 9, lab_id: 1, start_time: '2099-01-01T10:00:00.000Z', end_time: '2099-01-01T11:00:00.000Z', is_active: true };
-// Phase 8: start-lab = advisory lock, overlap check, insert (in one transaction).
-const startScript = (insertRow) => [{ rows: [{}] }, { rows: [], rowCount: 0 }, { rows: [insertRow] }];
+// Phase 9A: laboratory + subject lookups, then (Phase 8) advisory lock, overlap check, insert in one transaction.
+const labRow = { lab_id: 1, lab_name: 'CSE Lab 1', in_service: true };
+const subjectRow = { subject_id: 1, subject_code: 'OS', subject_name: 'Operating Systems', is_active: true };
+const startScript = (insertRow) => [{ rows: [labRow] }, { rows: [subjectRow] }, { rows: [{}] }, { rows: [], rowCount: 0 }, { rows: [insertRow] }];
 const insertQuery = () => h.pool.log.find((q) => q.text.startsWith('INSERT INTO active_lab_sessions'));
 
 test('start-lab: invalid duration -> 400 VALIDATION, no query sent', async () => {
@@ -44,6 +48,31 @@ test('start-lab: duration above MAX_LAB_MINUTES (480) -> 400 INVALID_DURATION, n
   assert.equal((await post('/api/start-lab', { duration: 480, scheduled_start: '2099-01-01T10:00:00Z' })).status, 200, '480 allowed');
 });
 
+test('Phase 9A start-lab: missing or invalid lab_id / subject_id -> 400 VALIDATION, no query sent', async () => {
+  for (const extra of [{ lab_id: null }, { subject_id: null }, { lab_id: 'x' }, { subject_id: 0 }, { lab_id: -1 }, { subject_id: 1.5 }]) {
+    h.pool.reset();
+    const r = await post('/api/start-lab', { duration: 30, ...extra });
+    assert.equal(r.status, 400, JSON.stringify(extra));
+    assert.equal(r.json.code, 'VALIDATION');
+    assert.equal(h.pool.log.length, 0);
+  }
+});
+
+test('Phase 9A start-lab: unknown / out-of-service laboratory, unknown / inactive subject are refused before any insert', async () => {
+  const cases = [
+    [[{ rows: [] }, { rows: [subjectRow] }], 404, 'LAB_NOT_FOUND'],
+    [[{ rows: [{ ...labRow, in_service: false }] }, { rows: [subjectRow] }], 409, 'LAB_NOT_IN_SERVICE'],
+    [[{ rows: [labRow] }, { rows: [] }], 404, 'SUBJECT_NOT_FOUND'],
+    [[{ rows: [labRow] }, { rows: [{ ...subjectRow, is_active: false }] }], 409, 'SUBJECT_INACTIVE'],
+  ];
+  for (const [script, status, code] of cases) {
+    h.pool.reset(script);
+    const r = await post('/api/start-lab', { duration: 30 });
+    assert.deepEqual([r.status, r.json.code], [status, code]);
+    assert.equal(insertQuery(), undefined);
+  }
+});
+
 test('start-lab: invalid scheduled_start -> 400 VALIDATION, no query sent', async () => {
   for (const scheduled_start of ['not-a-date', '2099-01-01', "2099-01-01T10:00:00Z'::timestamptz); --", 12345, { x: 1 }]) {
     h.pool.reset();
@@ -59,7 +88,7 @@ test('start-lab: duration as number or digit string (dashboard number input) is 
     h.pool.reset(startScript(row));
     const r = await post('/api/start-lab', { duration });
     assert.equal(r.status, 200);
-    assert.deepEqual(insertQuery().params, ['60 minutes', null, 1], 'duration, start, creating teacher');
+    assert.deepEqual(insertQuery().params, ['60 minutes', null, 1, 1, 1], 'duration, start, creating teacher, laboratory, subject');
   }
 });
 
@@ -71,7 +100,7 @@ test('start-lab SQL is fully parameterised; the start value travels as a paramet
   const q = insertQuery();
   assert.ok(!q.text.includes('2099'), 'value must not be interpolated into SQL text');
   assert.match(q.text, /COALESCE\(\$2::TIMESTAMPTZ, NOW\(\)\)/);
-  assert.deepEqual(q.params, ['30 minutes', '2099-01-01T10:00:00.000Z', 1]);
+  assert.deepEqual(q.params, ['30 minutes', '2099-01-01T10:00:00.000Z', 1, 1, 1]);
   for (const other of h.pool.log) assert.ok(!other.text.includes('2099'), 'no interpolation in any query');
 });
 
