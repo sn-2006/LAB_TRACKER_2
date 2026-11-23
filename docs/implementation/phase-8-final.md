@@ -168,3 +168,17 @@ Before promotion, the attendance selection fix (§3) was applied as requested. T
    - D1 live rollout (after approval);
    - D2 render the PlantUML diagrams;
    - D3 legacy retirement decision.
+
+## 10. Local rollout record (2026-11-23, local `lab_tracker`, approved by the owner)
+
+| Step | Result |
+|---|---|
+| L1 backup | `C:\Users\sharo\LabTrackerBackups\lab_tracker-2026-11-23T04-35-08-212Z` (outside the repository); restore check passed, 8 tables, row counts identical |
+| L2 rehearsal | `REHEARSAL PASSED` (fingerprint matches baseline; all migrations incl. 0003 on the scratch copy; row counts unchanged; scratch DB dropped) |
+| L3 / L4 | Baseline recorded; 0001, 0002, 0004–0009 applied; **0003 pending (manual)** |
+| L4b | 1 stale open legacy session closed; nothing else changed |
+| L5 | 1 teacher hashed; plaintext **kept** (state "hash + plaintext") |
+| L6 | **Pending** (student passwords are typed by the owner at a hidden prompt) |
+| L7 | Health 200, current-lab 200, legacy start-session 404; teacher login 200 with the existing password, wrong password 401; `/api/me`, `/api/active-sessions`, `/api/next-lab`, `/api/attendance`, `/api/labs` 200 |
+| Row counts after | Pre-existing tables identical to the L1 `row-counts.json` (17 / 0 / 0 / 1 / 6 / 3 / 1 / 0); new `lab_participations`, `attendance_records` empty |
+| L8 / L9 | **Not executed** — needs separate approval (clear plaintext + 0003) |
