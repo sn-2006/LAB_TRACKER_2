@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// Sets (or resets) the password of one teacher or student (FR-AD-02, D11).
+// Sets (or resets) the password of one teacher, student or Lab Assistant (FR-AD-02, D11; Phase 9C).
 // Run from backend/:
-//   npm run set-password -- --role student --login-id <id> --database <name> --yes [--stdin]
+//   npm run set-password -- --role student|teacher|lab_assistant --login-id <id> --database <name> --yes [--stdin]
 // The password is typed at a hidden prompt (twice) or piped on stdin with --stdin. It is never
 // accepted as an argument and never printed. Policy: at least 10 characters, at most 72 bytes.
 // Teachers: refused while the teacher still has a plaintext password (finish the plaintext
@@ -14,13 +14,13 @@ const {
 const { BcryptPasswordHasher, checkPasswordPolicy, PasswordPolicyError } = require('../src/security/password-hasher');
 const { readPasswordFromStdin, promptNewPassword } = require('../src/security/password-input');
 
-const TABLE = { teacher: 'teachers', student: 'students' };
+const TABLE = { teacher: 'teachers', student: 'students', lab_assistant: 'lab_assistants' };
 
 async function main(argv) {
   const { flags } = parseArgs(argv);
   const database = requireDatabase(flags);
   const role = flags.role;
-  if (!Object.prototype.hasOwnProperty.call(TABLE, role)) throw new UsageError('--role must be teacher or student');
+  if (!Object.prototype.hasOwnProperty.call(TABLE, role)) throw new UsageError('--role must be teacher, student or lab_assistant');
   const loginId = flags['login-id'];
   if (typeof loginId !== 'string' || loginId.length === 0 || loginId.length > 128) throw new UsageError('--login-id <id> is required');
   if (flags.password !== undefined) throw new UsageError('passwords are never accepted as arguments: use the prompt or --stdin');
@@ -43,7 +43,9 @@ async function main(argv) {
     const result = role === 'teacher'
       ? await pool.query(
         'UPDATE teachers SET password_hash = $1 WHERE login_id = $2 AND password IS NULL RETURNING teacher_id', [hash, loginId])
-      : await pool.query('UPDATE students SET password_hash = $1 WHERE login_id = $2 RETURNING usn', [hash, loginId]);
+      : role === 'student'
+        ? await pool.query('UPDATE students SET password_hash = $1 WHERE login_id = $2 RETURNING usn', [hash, loginId])
+        : await pool.query('UPDATE lab_assistants SET password_hash = $1 WHERE lower(login_id) = lower($2) RETURNING assistant_id', [hash, loginId]);
     if (result.rowCount === 1) {
       console.log(`Password set for 1 ${role}.`);
       return 0;

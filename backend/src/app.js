@@ -31,8 +31,10 @@ const { LegacyStudentService } = require('./services/legacy-student.service');
 const { CatalogueService } = require('./services/catalogue.service');
 const { LaboratoryRepository } = require('./repositories/laboratory.repository');
 const { SubjectRepository } = require('./repositories/subject.repository');
+const { LabAssistantRepository } = require('./repositories/lab-assistant.repository');
+const { LabAssistantService } = require('./services/lab-assistant.service');
 
-const { createRequireAuth, createRequireStudentAuth } = require('./middleware/require-auth');
+const { createRequireAuth, createRequireStudentAuth, createRequireAssistant } = require('./middleware/require-auth');
 const { createRequestContext } = require('./middleware/request-context');
 const { securityHeaders } = require('./middleware/security-headers');
 const { createErrorHandler } = require('./middleware/error-handler');
@@ -45,7 +47,8 @@ const { registerLabRoutes } = require('./routes/lab.routes');
 const { registerAttendanceRoutes } = require('./routes/attendance.routes');
 const { registerHistoryRoutes } = require('./routes/history.routes');
 const { registerLegacyStudentRoutes } = require('./routes/legacy-student.routes');
-const { registerCatalogueRoutes } = require('./routes/catalogue.routes');
+const { registerCatalogueRoutes, registerAssistantAdminRoutes } = require('./routes/catalogue.routes');
+const { registerAssistantRoutes } = require('./routes/assistant.routes');
 
 // Maximum JSON request body (SEC-10). Same value as the Express default, now explicit.
 const JSON_BODY_LIMIT = '100kb';
@@ -65,17 +68,18 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   const timeAdjustmentRepo = new TimeAdjustmentRepository({ pool });
   const laboratoryRepo = new LaboratoryRepository({ pool });
   const subjectRepo = new SubjectRepository({ pool });
+  const assistantRepo = new LabAssistantRepository({ pool });
   const logFiles = new SessionLogFiles({ sessionsDir: config.sessionsDir });
 
   // --- services ---
   const tokenService = new TokenService({ secret: config.jwtSecret, teacherTtlSeconds: config.teacherTokenTtlSeconds });
   const passwordHasher = new BcryptPasswordHasher({ cost: config.bcryptCost });
-  const authService = new AuthService({ teacherRepo, studentRepo, tokenService, passwordHasher });
+  const authService = new AuthService({ teacherRepo, studentRepo, assistantRepo, tokenService, passwordHasher });
   const clock = () => new Date(now());
   // Phase 8: attendance computed with the domain policy (FR-AT) and frozen when a lab ends.
   const attendanceService = new AttendanceService({ attendanceRepo, config, clock });
   // Phase 9A: laboratories and subjects; every new session names one of each.
-  const catalogueService = new CatalogueService({ laboratoryRepo, subjectRepo });
+  const catalogueService = new CatalogueService({ laboratoryRepo, subjectRepo, assistantRepo });
   const labSessionService = new LabSessionService({ labSessionRepo, studentSessionRepo, participationRepo, attendanceService, catalogueService, config, clock });
   const participationService = new ParticipationService({
     authService,
@@ -93,6 +97,10 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
     logFiles,
     config,
     clock,
+  });
+  // Phase 9C: laboratory-scoped views for Lab Assistants.
+  const labAssistantService = new LabAssistantService({
+    assistantRepo, laboratoryRepo, labSessionRepo, attendanceService, participationRepo, healthRepo, config, clock,
   });
   const legacyStudentService = new LegacyStudentService({ studentRepo, labSessionRepo, studentSessionRepo, logFiles });
   // Phase 6 (seq-06): server-side expiry of stale connections and ended labs. Created here, started by
@@ -121,6 +129,7 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
 
   const requireAuth = createRequireAuth(tokenService);
   const requireStudentAuth = createRequireStudentAuth(tokenService, participationRepo);
+  const requireAssistant = createRequireAssistant(tokenService, assistantRepo);
 
   // P4-8 (SEC-08, D6): one limiter per process for teacher logins.
   const loginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
@@ -144,6 +153,10 @@ function createApp({ pool, config, logger = createLogger(), now = Date.now }) {
   registerAttendanceRoutes(app, { attendanceService, requireAuth });
   registerHistoryRoutes(app, { labSessionService, attendanceService, studentRepo, participationRepo, requireAuth });
   registerCatalogueRoutes(app, { catalogueService, requireAuth, logger });
+  registerAssistantAdminRoutes(app, { catalogueService, requireAuth, logger });
+  // Separate limiter for Lab Assistant logins (no cross-role lockout, as for agent logins).
+  const assistantLoginRateLimiter = new LoginRateLimiter({ ...config.loginRateLimit, now });
+  registerAssistantRoutes(app, { authService, labAssistantService, requireAssistant, loginRateLimiter: assistantLoginRateLimiter, logger });
   // P4-4 (C4, FR-LG-01, D8): legacy student endpoints exist only when explicitly enabled.
   if (config.legacyStudentApi === true) {
     logger.warn('legacy.enabled', {

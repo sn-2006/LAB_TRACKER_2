@@ -4,13 +4,14 @@
 //   - claims: role, sub, iss, aud, exp; the teacher claims teacher_id, login_id, name are kept
 //     (GET /api/me returns them, contract unchanged)
 //   - lifetime from TEACHER_TOKEN_TTL (default 12 h)
-// Role values follow the API specification (docs/design/07-api-specification.md): "teacher" | "student".
+// Role values follow the API specification (docs/design/07-api-specification.md): "teacher" | "student" |
+// "lab_assistant" (Phase 9C).
 const jwt = require('jsonwebtoken');
 
 const ALGORITHM = 'HS256';
 const ISSUER = 'lab-tracker';
 const AUDIENCE = 'lab-tracker-api';
-const TokenRole = Object.freeze({ TEACHER: 'teacher', STUDENT: 'student' });
+const TokenRole = Object.freeze({ TEACHER: 'teacher', STUDENT: 'student', LAB_ASSISTANT: 'lab_assistant' });
 
 class TokenService {
   #secret;
@@ -29,6 +30,21 @@ class TokenService {
         algorithm: ALGORITHM,
         expiresIn: this.#teacherTtlSeconds,
         subject: String(teacher.teacher_id),
+        issuer: ISSUER,
+        audience: AUDIENCE,
+      }
+    );
+  }
+
+  // Phase 9C: the laboratory is NOT in the token; it is read from the database on every request.
+  issueAssistantToken(assistant) {
+    return jwt.sign(
+      { assistant_id: assistant.assistant_id, login_id: assistant.login_id, name: assistant.name, role: TokenRole.LAB_ASSISTANT },
+      this.#secret,
+      {
+        algorithm: ALGORITHM,
+        expiresIn: this.#teacherTtlSeconds,
+        subject: `assistant:${assistant.assistant_id}`,
         issuer: ISSUER,
         audience: AUDIENCE,
       }

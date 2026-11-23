@@ -3,6 +3,7 @@
 //   GET  /api/laboratories[?active=true]          PATCH /api/laboratories/:id    POST /api/laboratories
 //   GET  /api/subjects[?active=true]              PATCH /api/subjects/:id        POST /api/subjects
 //   GET  /api/subjects/:id/students               PUT   /api/subjects/:id/students  { usns: [...] }
+//   GET  /api/lab-assistants   PUT /api/lab-assistants/:id/laboratory { lab_id }   PATCH /api/lab-assistants/:id { is_active }
 const { toAppError } = require('../http/app-error');
 const v = require('../validation/validators');
 
@@ -64,4 +65,28 @@ function registerCatalogueRoutes(app, { catalogueService, requireAuth, logger })
   });
 }
 
-module.exports = { registerCatalogueRoutes };
+function registerAssistantAdminRoutes(app, { catalogueService, requireAuth, logger }) {
+  const audit = (event, req, fields) => logger.info(event, { teacher_id: req.user.teacher_id, ...fields, correlation_id: req.correlationId });
+  app.get('/api/lab-assistants', requireAuth, async (req, res, next) => {
+    try { res.json(await catalogueService.listAssistants()); } catch (error) { next(toAppError(error, 'Failed to list Lab Assistants')); }
+  });
+  app.put('/api/lab-assistants/:id/laboratory', requireAuth, async (req, res, next) => {
+    try {
+      const id = v.positiveInteger(req.params.id, 'assistant id');
+      const labId = v.positiveInteger(req.body ? req.body.lab_id : undefined, 'lab_id');
+      const row = await catalogueService.assignAssistant(id, labId);
+      audit('catalogue.assistant.assign', req, { assistant_id: id, lab_id: labId });
+      res.json(row);
+    } catch (error) { next(toAppError(error, 'Failed to assign Lab Assistant')); }
+  });
+  app.patch('/api/lab-assistants/:id', requireAuth, async (req, res, next) => {
+    try {
+      const id = v.positiveInteger(req.params.id, 'assistant id');
+      const row = await catalogueService.setAssistantActive(id, req.body ? req.body.is_active : undefined);
+      audit('catalogue.assistant.active', req, { assistant_id: id, is_active: row.is_active });
+      res.json(row);
+    } catch (error) { next(toAppError(error, 'Failed to update Lab Assistant')); }
+  });
+}
+
+module.exports = { registerCatalogueRoutes, registerAssistantAdminRoutes };

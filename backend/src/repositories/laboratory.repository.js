@@ -13,8 +13,10 @@ class LaboratoryRepository {
   // includeInactive=false: only laboratories in service (selectable for new sessions).
   async list({ includeInactive = true } = {}) {
     const result = await this.#pool.query(`
-      SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service
+      SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service,
+             a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id
       FROM lab_sessions l
+      LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE
       WHERE ($1::BOOLEAN OR l.in_service = TRUE)
       ORDER BY lower(l.lab_name), l.lab_id;
     `, [includeInactive]);
@@ -23,8 +25,10 @@ class LaboratoryRepository {
 
   async findById(labId) {
     const result = await this.#pool.query(`
-      SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service
+      SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service,
+             a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id
       FROM lab_sessions l
+      LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE
       WHERE l.lab_id = $1;
     `, [labId]);
     return result.rows[0] || null;

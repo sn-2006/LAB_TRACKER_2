@@ -12,12 +12,14 @@ const { passwordByteLength, MAX_PASSWORD_BYTES } = require('../security/password
 class AuthService {
   #teacherRepo;
   #studentRepo;
+  #assistantRepo;
   #tokenService;
   #hasher;
 
-  constructor({ teacherRepo, studentRepo, tokenService, passwordHasher }) {
+  constructor({ teacherRepo, studentRepo, assistantRepo = null, tokenService, passwordHasher }) {
     this.#teacherRepo = teacherRepo;
     this.#studentRepo = studentRepo;
+    this.#assistantRepo = assistantRepo;
     this.#tokenService = tokenService;
     this.#hasher = passwordHasher;
   }
@@ -36,6 +38,19 @@ class AuthService {
 
     const token = this.#tokenService.issueTeacherToken({ teacher_id: row.teacher_id, login_id: row.login_id, name: row.name });
     return { ok: true, token, teacher: { login_id: row.login_id, name: row.name } };
+  }
+
+  // Phase 9C: Lab Assistant login (same rules as teachers: bcrypt only, generic failure, equal cost).
+  // Returns { ok: true, token, assistant: { login_id, name, lab_id } } or { ok: false }.
+  async loginAssistant(loginId, password) {
+    const row = this.#assistantRepo ? await this.#assistantRepo.findByLoginIdForAuth(loginId) : null;
+    if (!row || !row.password_hash || !row.is_active || passwordByteLength(password) > MAX_PASSWORD_BYTES) {
+      await this.#hasher.burn();
+      return { ok: false };
+    }
+    if (!(await this.#hasher.compare(password, row.password_hash))) return { ok: false };
+    const token = this.#tokenService.issueAssistantToken(row);
+    return { ok: true, token, assistant: { login_id: row.login_id, name: row.name, lab_id: row.lab_id } };
   }
 
   // Returns Student domain instance or null. Uses timing-safe burn when missing/inactive/too long.

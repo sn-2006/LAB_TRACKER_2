@@ -40,10 +40,12 @@ async function guardDuplicate(work, what) {
 class CatalogueService {
   #labRepo;
   #subjectRepo;
+  #assistantRepo;
 
-  constructor({ laboratoryRepo, subjectRepo }) {
+  constructor({ laboratoryRepo, subjectRepo, assistantRepo = null }) {
     this.#labRepo = laboratoryRepo;
     this.#subjectRepo = subjectRepo;
+    this.#assistantRepo = assistantRepo;
   }
 
   listLaboratories({ includeInactive = true } = {}) { return this.#labRepo.list({ includeInactive }); }
@@ -116,6 +118,36 @@ class CatalogueService {
       throw new AppError(400, 'UNKNOWN_STUDENTS', `${unknown.length} USN(s) are not registered students`, { extraBody: { unknown: unknown.slice(0, 50) } });
     }
     return this.#subjectRepo.listEnrolled(subjectId);
+  }
+
+  // ---- Lab Assistant assignment (Phase 9C; accounts are created with the CLI) ----
+  listAssistants() { return this.#assistantRepo.list(); }
+
+  // Moves an assistant to a laboratory; the laboratory must not have another active assistant (409).
+  async assignAssistant(assistantId, labId) {
+    if (!(await this.#labRepo.findById(labId))) throw new AppError(404, 'LAB_NOT_FOUND', 'Laboratory not found');
+    let row;
+    try {
+      row = await this.#assistantRepo.assign(assistantId, labId);
+    } catch (error) {
+      if (error && error.code === UNIQUE_VIOLATION) throw new AppError(409, 'LAB_HAS_ASSISTANT', 'This laboratory already has an active Lab Assistant');
+      throw error;
+    }
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Lab Assistant not found');
+    return row;
+  }
+
+  async setAssistantActive(assistantId, active) {
+    if (typeof active !== 'boolean') throw new AppError(400, 'VALIDATION', 'is_active must be true or false');
+    let row;
+    try {
+      row = await this.#assistantRepo.setActive(assistantId, active);
+    } catch (error) {
+      if (error && error.code === UNIQUE_VIOLATION) throw new AppError(409, 'LAB_HAS_ASSISTANT', 'This laboratory already has an active Lab Assistant');
+      throw error;
+    }
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Lab Assistant not found');
+    return row;
   }
 
   // Used by LabSessionService: a new session needs a laboratory in service and an active subject.

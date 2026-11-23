@@ -17,7 +17,8 @@
     "db-backup": "node scripts/db-backup.js",
     "db-rehearsal": "node scripts/db-rehearsal.js",
     "cleanup-legacy-data": "node scripts/cleanup-legacy-data.js",
-    "test:load": "node test-support/load-generator.js"
+    "test:load": "node test-support/load-generator.js",
+    "manage-lab-assistant": "node scripts/manage-lab-assistant.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -40,6 +40,24 @@ function createRequireAuth(tokenService) {
   return createRequireRole(tokenService, TokenRole.TEACHER);
 }
 
+// Lab Assistant routes (Phase 9C): valid lab_assistant token AND an active account; the laboratory comes
+// from the database record on EVERY request (reassignment/deactivation apply at once). Sets req.assistant
+// = { assistant_id, login_id, name, lab_id }. Other roles -> 403 FORBIDDEN_ROLE; inactive account -> 401.
+function createRequireAssistant(tokenService, assistantRepo) {
+  const requireRole = createRequireRole(tokenService, TokenRole.LAB_ASSISTANT);
+  return (req, res, next) => requireRole(req, res, async (err) => {
+    if (err) return next(err);
+    try {
+      const assistant = Number.isInteger(req.user.assistant_id) ? await assistantRepo.findActiveById(req.user.assistant_id) : null;
+      if (!assistant) return next(new AppError(401, 'ACCOUNT_DISABLED', 'Account disabled or not found'));
+      req.assistant = assistant;
+      next();
+    } catch (error) {
+      next(new AppError(500, 'INTERNAL_ERROR', 'Database error', { cause: error }));
+    }
+  });
+}
+
 // Student routes (requires valid student role AND active connection binding; SEC-03, SEC-04).
 function createRequireStudentAuth(tokenService, participationRepo) {
   return async (req, res, next) => {
@@ -78,4 +96,4 @@ function createRequireStudentAuth(tokenService, participationRepo) {
   };
 }
 
-module.exports = { createRequireAuth, createRequireRole, createRequireStudentAuth };
+module.exports = { createRequireAuth, createRequireRole, createRequireStudentAuth, createRequireAssistant };
