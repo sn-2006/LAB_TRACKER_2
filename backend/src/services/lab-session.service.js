@@ -58,6 +58,9 @@ class LabSessionService {
     if (labSessionId !== null) {
       target = await this.#labSessionRepo.findById(labSessionId);
       if (!target) throw new AppError(404, 'NO_SESSION', 'Lab session not found');
+      if (teacherId && target.created_by && target.created_by !== teacherId) {
+        throw new AppError(403, 'FORBIDDEN', 'You can only end your own lab sessions');
+      }
       if (target.cancelled_at || target.is_active === false) throw new AppError(409, 'INVALID_STATE', 'Lab session already ended or cancelled');
       if (new Date(target.end_time) < now) throw new AppError(409, 'INVALID_STATE', 'Lab session already ended');
       running = new Date(target.start_time) <= now;

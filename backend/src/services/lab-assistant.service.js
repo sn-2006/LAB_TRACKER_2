@@ -124,6 +124,17 @@ class LabAssistantService {
       thresholds: { heartbeat_stale_seconds: this.#config.heartbeatStaleSeconds || 30, reconnect_grace_seconds: this.#config.reconnectGraceSeconds || 300 },
     };
   }
+
+  async updateLaboratory(ctx, { labName, inService } = {}) {
+    requireContext(ctx);
+    const existing = await this.#laboratoryRepo.findById(ctx.lab_id);
+    if (!existing) throw new AppError(404, 'NOT_FOUND', 'Laboratory not found');
+    const updated = await this.#laboratoryRepo.update(ctx.lab_id, {
+      labName: labName !== undefined ? labName.trim() : undefined,
+      inService: inService !== undefined ? Boolean(inService) : undefined,
+    });
+    return updated;
+  }
 }
 
 module.exports = { LabAssistantService, STATE };

@@ -8,7 +8,7 @@ const PAGE_SIZE = 20;
 const cell = { padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--border-color)', textAlign: 'left', fontSize: '0.875rem' };
 const panel = { marginTop: '1.5rem' };
 
-function LabList({ api, onSelect, selectedId }) {
+function LabList({ api, teacherId, onSelect, selectedId }) {
   const [page, setPage] = useState(1);
   const [labs, setLabs] = useState([]);
   const [error, setError] = useState('');
@@ -20,6 +20,8 @@ function LabList({ api, onSelect, selectedId }) {
     });
     return () => { live = false; };
   }, [api, page]);
+  const tid = teacherId !== undefined && teacherId !== null ? Number(teacherId) : null;
+  const filtered = tid !== null ? labs.filter((l) => Number(l.created_by) === tid) : labs;
   return (
     <div className="glass-panel" style={panel}>
       <h2 style={{ marginTop: 0 }}>Lab sessions</h2>
@@ -27,7 +29,7 @@ function LabList({ api, onSelect, selectedId }) {
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead><tr><th style={cell}>#</th><th style={cell}>Start</th><th style={cell}>End</th><th style={cell}>State</th><th style={cell}>Students</th><th style={cell}>Attendance (P/L/Pa/A)</th><th style={cell}>Teacher</th></tr></thead>
         <tbody>
-          {labs.map((l) => (
+          {filtered.map((l) => (
             <tr key={l.lab_session_id} onClick={() => onSelect(l.lab_session_id)}
               style={{ cursor: 'pointer', background: l.lab_session_id === selectedId ? 'rgba(236, 72, 153, 0.08)' : 'transparent' }}>
               <td style={cell}>{l.lab_session_id}</td><td style={cell}>{formatDateTime(l.start_time)}</td>
@@ -37,7 +39,7 @@ function LabList({ api, onSelect, selectedId }) {
               <td style={cell}>{l.created_by_name || '–'}</td>
             </tr>
           ))}
-          {labs.length === 0 && <tr><td style={cell} colSpan={7}>No lab sessions on this page.</td></tr>}
+          {filtered.length === 0 && <tr><td style={cell} colSpan={7}>No lab sessions on this page.</td></tr>}
         </tbody>
       </table>
       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
@@ -150,11 +152,11 @@ function StudentSearch({ api, onOpenActivity }) {
 
 // FR-HI-01..04: past labs (with attendance counts), per-lab attendance and per-student history; "Activity"
 // opens the recorded timeline of that participation (FR-HI-02/04).
-export default function HistoryView({ api, onOpenActivity }) {
+export default function HistoryView({ api, teacherId = null, onOpenActivity }) {
   const [labId, setLabId] = useState(null);
   return (
     <>
-      <LabList api={api} onSelect={setLabId} selectedId={labId} />
+      <LabList api={api} teacherId={teacherId} onSelect={setLabId} selectedId={labId} />
       {labId && <LabDetail api={api} labId={labId} onOpenActivity={onOpenActivity} />}
       <StudentSearch api={api} onOpenActivity={onOpenActivity} />
     </>

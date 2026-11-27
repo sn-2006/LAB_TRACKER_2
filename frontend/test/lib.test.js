@@ -114,6 +114,19 @@ test('createApi sends the bearer token, parses JSON and reports 401 / network er
   assert.equal(calls[2][1].headers['Content-Type'], 'application/json');
   assert.equal(errorMessage(conflict, 'fallback'), 'Overlaps another lab');
 
+  // Verify patch and put HTTP methods
+  responses.push({ ok: true, status: 200, json: async () => ({ patched: true }) });
+  responses.push({ ok: true, status: 200, json: async () => ({ put: true }) });
+  const patchRes = await api.patch('/api/laboratories/1', { in_service: true });
+  assert.equal(calls[3][1].method, 'PATCH');
+  assert.equal(calls[3][1].body, '{"in_service":true}');
+  assert.deepEqual(patchRes.data, { patched: true });
+
+  const putRes = await api.put('/api/subjects/1/students', { usns: ['1XX24CS001'] });
+  assert.equal(calls[4][1].method, 'PUT');
+  assert.equal(calls[4][1].body, '{"usns":["1XX24CS001"]}');
+  assert.deepEqual(putRes.data, { put: true });
+
   const offline = createApi({ baseUrl: '', getToken: () => null, fetchImpl: async () => { throw new Error('down'); } });
   const r = await offline.get('/api/x');
   assert.equal(r.status, 0);

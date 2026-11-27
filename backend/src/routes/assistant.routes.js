@@ -56,6 +56,18 @@ function registerAssistantRoutes(app, { authService, labAssistantService, requir
   });
 
   handle('/api/assistant/laboratory', 'Failed to load laboratory', (req) => labAssistantService.getLaboratory(req.assistant));
+  app.patch('/api/assistant/laboratory', requireAssistant, async (req, res, next) => {
+    try {
+      const { lab_name, in_service } = req.body || {};
+      const updated = await labAssistantService.updateLaboratory(req.assistant, {
+        labName: typeof lab_name === 'string' ? lab_name : undefined,
+        inService: typeof in_service === 'boolean' ? in_service : undefined,
+      });
+      res.json({ laboratory: updated });
+    } catch (error) {
+      next(toAppError(error, 'Failed to update laboratory'));
+    }
+  });
   handle('/api/assistant/sessions', 'Failed to list lab sessions', (req) => {
     const size = v.isAbsent(req.query.size) ? 20 : v.positiveInteger(req.query.size, 'size', { max: 100 });
     const page = v.isAbsent(req.query.page) ? 1 : v.positiveInteger(req.query.page, 'page', { max: 100000 });
