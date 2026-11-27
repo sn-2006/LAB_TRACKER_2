@@ -6,6 +6,7 @@ Changed: 12 · added: 3 · removed: 0 · unchanged: 45
 
 **request**: before
 
+
 ```json
 {
   "method": "POST",
@@ -98,7 +99,7 @@ after
 ```json
 [
   {
-    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service FROM lab_sessions l WHERE l.lab_id = $1;",
+    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service, a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id FROM lab_sessions l LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE WHERE l.lab_id = $1;",
     "params": [
       1
     ]
@@ -257,7 +258,7 @@ after
 ```json
 [
   {
-    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service FROM lab_sessions l WHERE l.lab_id = $1;",
+    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service, a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id FROM lab_sessions l LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE WHERE l.lab_id = $1;",
     "params": [
       1
     ]
@@ -395,7 +396,7 @@ after
 ```json
 [
   {
-    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service FROM lab_sessions l WHERE l.lab_id = $1;",
+    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service, a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id FROM lab_sessions l LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE WHERE l.lab_id = $1;",
     "params": [
       1
     ]
@@ -566,7 +567,7 @@ after
 ```json
 [
   {
-    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service FROM lab_sessions l WHERE l.lab_id = $1;",
+    "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service, a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id FROM lab_sessions l LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE WHERE l.lab_id = $1;",
     "params": [
       1
     ]
@@ -882,7 +883,7 @@ after
   },
   "queries": [
     {
-      "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service FROM lab_sessions l WHERE l.lab_id = $1;",
+      "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service, a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id FROM lab_sessions l LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE WHERE l.lab_id = $1;",
       "params": [
         99
       ]
@@ -923,7 +924,7 @@ after
   },
   "queries": [
     {
-      "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service FROM lab_sessions l WHERE l.lab_id = $1;",
+      "text": "SELECT l.lab_id, l.lab_name, l.department, l.location, l.in_service, a.assistant_id, a.name AS assistant_name, a.login_id AS assistant_login_id FROM lab_sessions l LEFT JOIN lab_assistants a ON a.lab_id = l.lab_id AND a.is_active = TRUE WHERE l.lab_id = $1;",
       "params": [
         1
       ]

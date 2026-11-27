@@ -39,3 +39,14 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# --- development utilities that must not be published ---
+/backend/scripts/inspect-teacher-schema.js
+/backend/scripts/reconcile-college-data.js
+/backend/scripts/reset-and-verify-credentials.js
+/backend/scripts/seed-assistants.js
+/backend/scripts/seed-teachers.js
+/backend/scripts/sync-login.js
+
+/backend/scripts/test-multi-teacher.js
+/backend/scripts/verify-all-logins.js
